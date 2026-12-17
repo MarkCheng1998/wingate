@@ -101,9 +101,7 @@ publish:linux-x64:
 # ── Runner 配置提示（不执行）─────────────────────────────
 # 当前 GitLab 的 oa-docker-runner 属于 oa 组，root/wingate 无法使用。
 # 二选一：
-#   A. 管理员 → Center → CI/CD → Runners → oa-docker-runner →
-#      "Assigned projects" 勾选 wingate，或将它改为 shared runner；
-#   B. 在本项目 Settings → CI/CD → Runners 里新注册一个带 docker tag 的 Runner：
-#      gitlab-runner register --url http://192.168.160.123:8929 \
-#        --token <项目 registration token> --executor docker \
-#        --docker-image alpine:latest --tag-list docker
+#   A. 管理员把 oa-docker-runner 改为 shared runner（立即生效，无需注册）；
+#   B. 在本项目 Settings → CI/CD → Runners 新建带 docker tag 的 Runner，
+#      然后在 GitLab 服务器上执行 deploy/register-runner.sh（token 用环境变量传入，
+#      绝不写入仓库）。详见 docs/gitlab-cicd-setup.md。
