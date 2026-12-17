@@ -21,29 +21,39 @@ GitLab API 也禁止把 group runner 直接分配给其他项目（403 `Runner i
 
 ## 解决方案
 
-### 方案 A：把现有 Runner 改为 shared（最快）
+> ⚠️ **重要更正**：GitLab **不支持**把已注册的 group runner 改成 shared/instance
+> runner（runner 类型在注册时确定，之后不可转换）。网上常见的「在 runner 编辑页
+> 勾选 shared」在 GitLab 19 中不存在。因此必须**新建一个** instance 或 project runner。
 
-以管理员身份进入 **Center Admin → CI/CD → Runners → oa-docker-runner**，
-将其作用域改为 **Instance / Shared**。之后 `root/wingate` 的 pipeline 会自动使用它，
-无需在服务器上执行任何命令。
+### 方案 A：新建 Instance runner（管理员，对所有项目可用）
 
-### 方案 B：为 wingate 注册专属 Docker Runner
+1. 右上角 **Admin** → 左侧栏 **CI/CD → Runners** → **Create instance runner**；
+2. 选操作系统，Tags 填 `docker`，勾选 **Run untagged jobs**（可选），填写描述；
+3. **Create runner**，页面会显示一条带 `glrt-` token 的注册命令；
+4. 在 GitLab 服务器上执行该命令（executor 选 `docker`，默认镜像 `alpine:latest`）；
+5. 回到项目 **Settings → CI/CD → Runners → Instance**，打开
+   **Turn on instance runners for this project**（自建实例默认可能关闭）。
 
-1. 在 GitLab Web 界面进入 **root/wingate → Settings → CI/CD → Runners**；
-2. 点击 **New project runner**，tags 填 `docker`，创建后复制 `glrt-` 开头的 token；
-3. 把 `deploy/register-runner.sh` 复制到 GitLab 服务器（192.168.160.123），执行：
+### 方案 B：新建 Project runner（推荐，只服务 wingate）
+
+1. 进入 **root/wingate → Settings → CI/CD → Runners → Create project runner**；
+2. 选 Linux，Tags 填 `docker`（必须，CI job 声明了 `tags: [docker]`），可选填描述；
+3. **Create runner**，页面显示带 `glrt-` token 的注册命令 —— **立即复制 token**，
+   它只在注册期间短暂显示；
+4. 把 `deploy/register-runner.sh` 复制到 GitLab 服务器（192.168.160.123），执行：
 
 ```bash
 RUNNER_TOKEN='glrt-你复制的token' bash register-runner.sh
 ```
 
-4. 验证 Runner 上线：
+5. 验证 Runner 上线（状态应为 `online`）：
 
 ```bash
 sudo gitlab-runner list
+sudo gitlab-runner verify
 ```
 
-5. 回到 GitLab → **Build → Pipelines → Run pipeline**（ref 选 `main`）。
+6. 回到 GitLab → **Build → Pipelines → Run pipeline**（ref 选 `main`）。
 
 > ⚠️ 不要把 Runner token 写进仓库、脚本文件或 git config。脚本通过环境变量
 > `RUNNER_TOKEN` 接收，只在当前命令的进程环境中存在。
