@@ -1,0 +1,10 @@
+# Dev override — uses SQLite (no SQL Server dependency)
+services:
+  wingate:
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+    ports:
+      - "5000:80"
+  db:
+    profiles:
+      - production

@@ -1,0 +1,64 @@
+# WinGate — Git 忽略规则
+# 原则：仓库只保存源码与配置；构建产物、运行时数据、本地凭据一律不入库。
+# CI/CD 负责重新构建前端与后端，publish/ 目录由发布流水线生成。
+
+# ── Node / 前端构建 ──────────────────────────────────
+node_modules/
+**/node_modules/
+src/WinGate.Web/ClientApp/dist/
+**/.vite/
+*.tsbuildinfo
+
+# ── .NET 编译产物 ────────────────────────────────────
+bin/
+obj/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# ── 发布产物（约 250MB 二进制，CI 生成）────────────────
+publish/
+*.tar.gz
+*.zip
+
+# ── 运行时数据 / 数据库（含用户与会话信息）──────────────
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+
+# ── 本地 / 敏感配置 ──────────────────────────────────
+appsettings.Development.json
+appsettings.Local.json
+appsettings.*.local.json
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+
+# ── 编辑器 / 工具临时文件 ─────────────────────────────
+.vs/
+.vscode/
+.idea/
+*.swp
+*.tmp
+_edgeprofile*/
+**/_edgeprofile*/
+__pycache__/
+*.pyc
+
+# ── AI 助手 / 本地工作数据（非项目源码）────────────────
+.workbuddy/
+.claude/
+
+# ── 操作系统 ─────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini

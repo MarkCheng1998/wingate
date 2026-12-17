@@ -1,0 +1,64 @@
+services:
+  # ── Web API + SPA ──
+  wingate-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ConnectionStrings__DefaultConnection=Server=db;Database=WinGate;User=sa;Password=WinGate@2024;TrustServerCertificate=true
+      - Jwt__Key=WinGate-Production-Secret-Key-Min-32-Chars!
+      - Jwt__Issuer=WinGate
+      - Jwt__Audience=WinGate
+      - Gateway__Host=wingate-gateway
+      - Gateway__Port=80
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Gateway (WebSocket → guacd tunnel) ──
+  wingate-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    ports:
+      - "5001:80"
+    environment:
+      - Jwt__Key=WinGate-Production-Secret-Key-Min-32-Chars!
+      - Jwt__Issuer=WinGate
+      - Jwt__Audience=WinGate
+      - Guacd__Host=guacd
+      - Guacd__Port=4822
+    depends_on:
+      - guacd
+    restart: unless-stopped
+
+  # ── Guacamole daemon (RDP/VNC/SSH proxy) ──
+  guacd:
+    image: guacamole/guacd:latest
+    ports:
+      - "4822:4822"
+    restart: unless-stopped
+
+  # ── SQL Server ──
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=WinGate@2024
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "WinGate@2024" -Q "SELECT 1"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  sqldata:

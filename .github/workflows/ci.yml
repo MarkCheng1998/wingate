@@ -1,0 +1,183 @@
+name: WinGate CI/CD
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    branches: [main, master]
+  # Manual trigger
+  workflow_dispatch:
+    inputs:
+      publish-artifacts:
+        description: 'Publish standalone binaries?'
+        type: boolean
+        default: false
+
+env:
+  DOTNET_VERSION: '8.0.x'
+  NODE_VERSION: '20'
+
+jobs:
+  # ─── Build & Test ────────────────────────────────────
+  build-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release --verbosity normal
+
+  # ─── Frontend Build ──────────────────────────────────
+  frontend:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: src/WinGate.Web/ClientApp/package-lock.json
+
+      - name: Install & Build
+        run: |
+          cd src/WinGate.Web/ClientApp
+          npm ci
+          npm run build
+
+      - name: Upload frontend artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: src/WinGate.Web/ClientApp/dist/
+          retention-days: 7
+
+  # ─── Publish (on tag or manual trigger) ──────────────
+  publish:
+    name: Publish Artifacts
+    needs: [build-test, frontend]
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.publish-artifacts == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [win-x64, linux-x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: src/WinGate.Web/ClientApp/package-lock.json
+
+      # The WinGate.Web.csproj publish target runs `npm ci && npm run build`
+      # and adds ClientApp/dist to the publish output. No manual frontend step.
+
+      - name: Publish Web
+        run: |
+          dotnet publish src/WinGate.Web/ \
+            --configuration Release \
+            --runtime ${{ matrix.target }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:PublishTrimmed=false \
+            -o publish/Web-${{ matrix.target }}
+
+      - name: Publish Gateway
+        run: |
+          dotnet publish src/WinGate.Gateway/ \
+            --configuration Release \
+            --runtime ${{ matrix.target }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:PublishTrimmed=false \
+            -o publish/Gateway-${{ matrix.target }}
+
+      - name: Package
+        run: |
+          mkdir -p dist/WinGate-${{ matrix.target }}
+          # Copy the whole publish tree: ClientApp/dist (the SPA) lives next to
+          # the binaries and must ship with them.
+          cp -r publish/Web-${{ matrix.target }}/. dist/WinGate-${{ matrix.target }}/
+          cp publish/Gateway-${{ matrix.target }}/WinGate.Gateway* dist/WinGate-${{ matrix.target }}/
+          cp README.md dist/WinGate-${{ matrix.target }}/ 2>/dev/null || true
+          test -f dist/WinGate-${{ matrix.target }}/ClientApp/dist/index.html \
+            || { echo "ERROR: SPA missing from publish output"; exit 1; }
+          cd dist && tar czf WinGate-${{ matrix.target }}.tar.gz WinGate-${{ matrix.target }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinGate-${{ matrix.target }}
+          path: dist/WinGate-${{ matrix.target }}.tar.gz
+          retention-days: 30
+
+  # ─── Docker Images (on tag only) ─────────────────────
+  docker:
+    name: Docker Images
+    needs: [build-test, frontend]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: src/WinGate.Web/ClientApp/package-lock.json
+      - run: |
+          cd src/WinGate.Web/ClientApp
+          npm ci
+          npm run build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract tag
+        id: meta
+        run: echo "version=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Build & Push Web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          tags: wingate-web:${{ steps.meta.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & Push Gateway
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.gateway
+          push: false
+          tags: wingate-gateway:${{ steps.meta.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

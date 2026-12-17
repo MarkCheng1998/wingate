@@ -1,0 +1,22 @@
+# .NET build artifacts
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# Node
+**/node_modules/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local SQLite DB
+*.db
+*.db-shm
+*.db-wal
