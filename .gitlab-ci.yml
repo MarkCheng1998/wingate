@@ -38,7 +38,7 @@ frontend:build:
     - cd src/WinGate.Web/ClientApp
     - npm ci
     - npm run build
-    - echo "SPA build done: $(find dist -type f | wc -l) files"
+    - echo "SPA build done - $(find dist -type f | wc -l) files"
   artifacts:
     name: "wingate-spa-$CI_COMMIT_SHORT_SHA"
     paths:
