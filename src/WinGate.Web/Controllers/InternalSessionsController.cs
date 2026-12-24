@@ -37,7 +37,11 @@ public class InternalSessionsController : ControllerBase
         if (!IsAuthorized()) return Unauthorized(new { error = "invalid internal api key" });
         if (request.SessionId == Guid.Empty) return BadRequest(new { error = "sessionId is required" });
 
-        var ok = await _sessions.EndSessionInternalAsync(request.SessionId, request.Reason ?? "gateway-close");
+        var ok = await _sessions.EndSessionInternalAsync(
+            request.SessionId,
+            request.Reason ?? "gateway-close",
+            request.BytesSent,
+            request.BytesReceived);
         return ok ? Ok(new { message = "session closed" }) : NotFound(new { error = "session not found" });
     }
 
@@ -47,10 +51,20 @@ public class InternalSessionsController : ControllerBase
         if (!IsAuthorized()) return Unauthorized(new { error = "invalid internal api key" });
         if (request.SessionId == Guid.Empty) return BadRequest(new { error = "sessionId is required" });
 
-        var ok = await _sessions.TouchSessionAsync(request.SessionId);
+        var ok = await _sessions.TouchSessionAsync(
+            request.SessionId,
+            request.BytesSent,
+            request.BytesReceived);
         return ok ? Ok(new { message = "heartbeat accepted" }) : NotFound(new { error = "session not found" });
     }
 }
 
-public record InternalEndRequest(Guid SessionId, string? Reason);
-public record InternalHeartbeatRequest(Guid SessionId);
+public record InternalEndRequest(
+    Guid SessionId,
+    string? Reason,
+    long? BytesSent = null,
+    long? BytesReceived = null);
+public record InternalHeartbeatRequest(
+    Guid SessionId,
+    long? BytesSent = null,
+    long? BytesReceived = null);

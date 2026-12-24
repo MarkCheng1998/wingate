@@ -15,6 +15,14 @@ public class GuacTunnel
     private readonly NetworkStream _guacdStream;
     private readonly ILogger<GuacTunnel> _logger;
     private readonly string _connectionId;
+    private long _bytesFromBrowser;
+    private long _bytesToBrowser;
+
+    /// <summary>浏览器→guacd 累计上行字节数。</summary>
+    public long BytesFromBrowser => Volatile.Read(ref _bytesFromBrowser);
+
+    /// <summary>guacd→浏览器累计下行字节数。</summary>
+    public long BytesToBrowser => Volatile.Read(ref _bytesToBrowser);
 
     public GuacTunnel(
         WebSocket browser,
@@ -82,6 +90,7 @@ public class GuacTunnel
 
                 await _guacdStream.WriteAsync(buffer.AsMemory(0, result.Count), ct);
                 await _guacdStream.FlushAsync(ct);
+                Interlocked.Add(ref _bytesFromBrowser, result.Count);
             }
         }
         catch (Exception ex)
@@ -105,6 +114,7 @@ public class GuacTunnel
                     WebSocketMessageType.Binary,
                     endOfMessage: true,
                     ct);
+                Interlocked.Add(ref _bytesToBrowser, bytesRead);
             }
         }
         catch (Exception ex)

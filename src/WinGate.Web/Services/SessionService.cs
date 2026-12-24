@@ -70,22 +70,6 @@ public class SessionService
             .ToListAsync();
     }
 
-    public async Task<RdsSession?> CreateSessionAsync(Guid userId, int rdsSessionId, string clientIp)
-    {
-        var session = new RdsSession
-        {
-            UserId = userId,
-            RdsSessionId = rdsSessionId,
-            ClientIp = clientIp,
-            State = "Active",
-            LastSeenAt = DateTime.UtcNow
-        };
-
-        _db.Sessions.Add(session);
-        await _db.SaveChangesAsync();
-        return session;
-    }
-
     /// <summary>
     /// 远程桌面连接建档。桌面连接在 guacd 握手前没有真实 RDS 会话 ID，
     /// 因此 RdsSessionId 记为 0；目标服务器与网关 connectionId 写入对应字段，
@@ -171,32 +155,65 @@ public class SessionService
     }
 
     /// <summary>
-    /// Gateway 隧道关闭时回调：把数据库会话置为终态，覆盖浏览器崩溃/断网场景。
+    /// Gateway 隧道关闭时回调：把仍在活跃的会话置为 Disconnected（临时断开），
+    /// 由 SessionLeaseMonitor 在租约超时后回收为 LoggedOff，覆盖浏览器崩溃/断网场景。
+    /// 同时写入网关上送的累计流量字节数。
     /// 服务间认证由 InternalSessionsController 的 X-Internal-ApiKey 负责。
     /// </summary>
-    public async Task<bool> EndSessionInternalAsync(Guid sessionId, string reason)
+    public async Task<bool> EndSessionInternalAsync(
+        Guid sessionId,
+        string reason,
+        long? bytesSent = null,
+        long? bytesReceived = null)
     {
         var session = await _db.Sessions.FirstOrDefaultAsync(s => s.Id == sessionId);
         if (session == null) return false;
-        if (session.State == "LoggedOff") return true;
 
-        session.State = "LoggedOff";
-        session.DisconnectedAt = DateTime.UtcNow;
+        ApplyTraffic(session, bytesSent, bytesReceived);
+
+        if (session.State == "LoggedOff")
+        {
+            await _db.SaveChangesAsync();
+            return true;
+        }
+
+        if (session.State == "Active")
+        {
+            session.State = "Disconnected";
+            session.DisconnectedAt = DateTime.UtcNow;
+        }
         await _db.SaveChangesAsync();
-        _logger.LogInformation("Session {SessionId} closed by gateway ({Reason})", sessionId, reason);
+        _logger.LogInformation("Session {SessionId} tunnel closed by gateway ({Reason}), state={State}",
+            sessionId, reason, session.State);
         return true;
     }
 
-    /// <summary>Gateway 心跳：刷新 LastSeenAt，供租约监控判断连接是否仍存活。</summary>
-    public async Task<bool> TouchSessionAsync(Guid sessionId)
+    /// <summary>Gateway 心跳：刷新 LastSeenAt 并同步累计流量，供租约监控判断连接是否仍存活。</summary>
+    public async Task<bool> TouchSessionAsync(
+        Guid sessionId,
+        long? bytesSent = null,
+        long? bytesReceived = null)
     {
         var session = await _db.Sessions
             .FirstOrDefaultAsync(s => s.Id == sessionId && (s.State == "Active" || s.State == "Disconnected"));
         if (session == null) return false;
 
         session.LastSeenAt = DateTime.UtcNow;
+        ApplyTraffic(session, bytesSent, bytesReceived);
         await _db.SaveChangesAsync();
         return true;
+    }
+
+    /// <summary>
+    /// 流量口径（服务端视角）：BytesSent = guacd→浏览器下行，BytesReceived = 浏览器→guacd 上行。
+    /// 网关发送的是累计值，这里取最大值避免心跳与关闭回调乱序导致回退。
+    /// </summary>
+    private static void ApplyTraffic(RdsSession session, long? bytesSent, long? bytesReceived)
+    {
+        if (bytesSent.HasValue)
+            session.BytesSent = Math.Max(session.BytesSent, Math.Max(0, bytesSent.Value));
+        if (bytesReceived.HasValue)
+            session.BytesReceived = Math.Max(session.BytesReceived, Math.Max(0, bytesReceived.Value));
     }
 
     private async Task<bool> TryCloseGatewayConnectionAsync(string? connectionId)

@@ -13,16 +13,31 @@ public class AppService
 
     public async Task<List<AppResponse>> GetAllAsync()
     {
-        return await _db.PublishedApps
+        var apps = await _db.PublishedApps
             .OrderByDescending(a => a.CreatedAt)
-            .Select(a => ToResponse(a))
             .ToListAsync();
+
+        var appIds = apps.Select(a => a.Id).ToList();
+        var counts = appIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await _db.Sessions
+                .Where(s => s.PublishedAppId.HasValue
+                            && s.State == "Active"
+                            && appIds.Contains(s.PublishedAppId.Value))
+                .GroupBy(s => s.PublishedAppId!.Value)
+                .Select(g => new { AppId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.AppId, x => x.Count);
+
+        return apps.Select(a => ToResponse(a, counts.GetValueOrDefault(a.Id))).ToList();
     }
 
     public async Task<AppResponse?> GetByIdAsync(Guid id)
     {
         var app = await _db.PublishedApps.FindAsync(id);
-        return app is null ? null : ToResponse(app);
+        if (app is null) return null;
+        var activeCount = await _db.Sessions
+            .CountAsync(s => s.PublishedAppId == id && s.State == "Active");
+        return ToResponse(app, activeCount);
     }
 
     public async Task<AppResponse> CreateAsync(CreateAppRequest req)
@@ -43,7 +58,7 @@ public class AppService
 
         _db.PublishedApps.Add(app);
         await _db.SaveChangesAsync();
-        return ToResponse(app);
+        return ToResponse(app, 0);
     }
 
     public async Task<bool> UpdateAsync(Guid id, UpdateAppRequest req)
@@ -89,7 +104,7 @@ public class AppService
         return true;
     }
 
-    private static AppResponse ToResponse(PublishedApp a) => new(
+    private static AppResponse ToResponse(PublishedApp a, int activeSessionCount) => new(
         a.Id,
         a.Name,
         a.DisplayName,
@@ -98,7 +113,7 @@ public class AppService
         a.IconPath,
         a.IsEnabled,
         a.CreatedAt,
-        0, // ActiveSessionCount — placeholder until session tracking wired in
+        activeSessionCount,
         a.ServerId,
         a.Server?.Hostname,
         a.RemoteAppProgram,

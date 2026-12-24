@@ -103,12 +103,4 @@ public class RemoteAppService
         );
     }
 
-    public async Task<List<PublishedApp>> GetLaunchableAppsAsync()
-    {
-        return await _db.PublishedApps
-            .Where(a => a.IsEnabled)
-            .Include(a => a.Server)
-            .Where(a => a.Server == null || a.Server.Status == "Online")
-            .ToListAsync();
-    }
 }

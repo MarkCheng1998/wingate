@@ -213,6 +213,7 @@ app.Map("/gateway/ws", async (HttpContext context) =>
     GatewayTunnelHandle? handle = null;
     CancellationTokenSource? linkedCts = null;
     Task? heartbeatTask = null;
+    GuacTunnel? tunnel = null;
 
     try
     {
@@ -240,16 +241,17 @@ app.Map("/gateway/ws", async (HttpContext context) =>
             tunnels[connectionId] = handle;
         }
 
-        // P0-3: keep the Web-side session lease alive while the tunnel runs.
+        var tunnelLogger = app.Services.GetRequiredService<ILogger<GuacTunnel>>();
+        tunnel = new GuacTunnel(ws, guacd, tunnelLogger, connectionId);
+
+        // P0-3: keep the Web-side session lease alive (and report traffic) while the tunnel runs.
         if (sessionId.HasValue && !string.IsNullOrWhiteSpace(internalApiKey))
         {
             heartbeatTask = HeartbeatLoopAsync(
                 internalHttpClient, webBaseUrl, internalApiKey,
-                sessionId.Value, linkedCts.Token, logger);
+                sessionId.Value, tunnel, linkedCts.Token, logger);
         }
 
-        var tunnelLogger = app.Services.GetRequiredService<ILogger<GuacTunnel>>();
-        var tunnel = new GuacTunnel(ws, guacd, tunnelLogger, connectionId);
         await tunnel.RunAsync(linkedCts.Token);
     }
     finally
@@ -272,7 +274,10 @@ app.Map("/gateway/ws", async (HttpContext context) =>
         {
             _ = NotifySessionClosedAsync(
                 internalHttpClient, webBaseUrl, internalApiKey,
-                sessionId.Value, "gateway-tunnel-closed", logger);
+                sessionId.Value, "gateway-tunnel-closed",
+                tunnel?.BytesToBrowser ?? 0,
+                tunnel?.BytesFromBrowser ?? 0,
+                logger);
         }
 
         // Release slot
@@ -287,6 +292,7 @@ static async Task HeartbeatLoopAsync(
     string webBaseUrl,
     string apiKey,
     Guid sessionId,
+    GuacTunnel tunnel,
     CancellationToken ct,
     ILogger logger)
 {
@@ -300,7 +306,9 @@ static async Task HeartbeatLoopAsync(
                 $"{webBaseUrl.TrimEnd('/')}/api/internal/sessions/heartbeat");
             request.Headers.Add("X-Internal-ApiKey", apiKey);
             request.Content = new StringContent(
-                $"{{\"sessionId\":\"{sessionId}\"}}", Encoding.UTF8, "application/json");
+                $"{{\"sessionId\":\"{sessionId}\",\"bytesSent\":{tunnel.BytesToBrowser},\"bytesReceived\":{tunnel.BytesFromBrowser}}}",
+                Encoding.UTF8,
+                "application/json");
             using var response = await client.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
                 logger.LogDebug("Session heartbeat {SessionId} returned {Status}", sessionId, response.StatusCode);
@@ -319,6 +327,8 @@ static async Task NotifySessionClosedAsync(
     string apiKey,
     Guid sessionId,
     string reason,
+    long bytesSent,
+    long bytesReceived,
     ILogger logger)
 {
     try
@@ -328,7 +338,7 @@ static async Task NotifySessionClosedAsync(
             $"{webBaseUrl.TrimEnd('/')}/api/internal/sessions/end");
         request.Headers.Add("X-Internal-ApiKey", apiKey);
         request.Content = new StringContent(
-            $"{{\"sessionId\":\"{sessionId}\",\"reason\":\"{reason}\"}}",
+            $"{{\"sessionId\":\"{sessionId}\",\"reason\":\"{reason}\",\"bytesSent\":{bytesSent},\"bytesReceived\":{bytesReceived}}}",
             Encoding.UTF8, "application/json");
         using var response = await client.SendAsync(request);
         if (!response.IsSuccessStatusCode)
