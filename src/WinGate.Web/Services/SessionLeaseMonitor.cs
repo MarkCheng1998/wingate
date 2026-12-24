@@ -38,7 +38,8 @@ public sealed class SessionLeaseMonitor : BackgroundService
         }
     }
 
-    private async Task ReclaimStaleSessionsAsync(CancellationToken ct)
+    /// <summary>扫描并回收租约超时的 Active/Disconnected 会话，返回回收数量。</summary>
+    public async Task<int> ReclaimStaleSessionsAsync(CancellationToken ct = default)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -49,7 +50,7 @@ public sealed class SessionLeaseMonitor : BackgroundService
                         && (s.LastSeenAt ?? s.ConnectedAt) < cutoff)
             .ToListAsync(ct);
 
-        if (stale.Count == 0) return;
+        if (stale.Count == 0) return 0;
 
         var now = DateTime.UtcNow;
         foreach (var session in stale)
@@ -61,5 +62,6 @@ public sealed class SessionLeaseMonitor : BackgroundService
         await db.SaveChangesAsync(ct);
         _logger.LogWarning("Reclaimed {Count} stale sessions (lease timeout {Timeout})",
             stale.Count, LeaseTimeout);
+        return stale.Count;
     }
 }

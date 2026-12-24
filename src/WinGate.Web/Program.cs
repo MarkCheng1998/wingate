@@ -118,7 +118,13 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-builder.Services.AddControllers();
+// 实体导航属性（如 RdsSession.PublishedApp ↔ PublishedApp.Sessions）可能形成循环引用，
+// 直接序列化会话列表会触发 500；IgnoreCycles 在遇到循环时输出 null。
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    options.JsonSerializerOptions.ReferenceHandler =
+        System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
+});
 
 // ── HTTPS Configuration ──
 // 只有一个可信的 HTTPS 判定：证书路径已配置且文件真实存在。

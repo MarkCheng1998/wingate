@@ -1,0 +1,141 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using WinGate.Shared.Models;
+using WinGate.Web.Data;
+using WinGate.Web.DTOs;
+using WinGate.Web.Services;
+
+namespace WinGate.Web.Tests;
+
+public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
+{
+    private readonly TestWebApplicationFactory _factory;
+    private readonly HttpClient _admin;
+
+    public AppsAndLoadBalancerTests(TestWebApplicationFactory factory)
+    {
+        _factory = factory;
+        _admin = TestHelpers.CreateAdminClientAsync(factory).GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public async Task AppResponse_ReportsRealActiveSessionCount()
+    {
+        var server = await TestHelpers.CreateServerAsync(_admin);
+        var app = await TestHelpers.CreateAppAsync(_admin, server.Id);
+        Assert.Equal(0, app.ActiveSessionCount);
+
+        await TestHelpers.SeedSessionAsync(_factory, appId: app.Id, serverId: server.Id, state: "Active");
+        await TestHelpers.SeedSessionAsync(_factory, appId: app.Id, serverId: server.Id, state: "Active");
+        await TestHelpers.SeedSessionAsync(_factory, appId: app.Id, serverId: server.Id, state: "LoggedOff");
+        await TestHelpers.SeedSessionAsync(_factory, appId: app.Id, serverId: server.Id, state: "Disconnected");
+
+        var byId = await _admin.GetFromJsonAsync<AppResponse>($"/api/apps/{app.Id}");
+        Assert.Equal(2, byId!.ActiveSessionCount);
+
+        var list = await _admin.GetFromJsonAsync<List<AppResponse>>("/api/apps");
+        Assert.Equal(2, list!.Single(a => a.Id == app.Id).ActiveSessionCount);
+    }
+
+    [Fact]
+    public async Task LoadBalancer_LeastSessions_UsesSessionsTable()
+    {
+        var farm = new ServerFarm
+        {
+            Name = $"farm-{Guid.NewGuid():N}",
+            LoadBalancingMode = "LeastSessions",
+            IsEnabled = true
+        };
+        var busy = new RdsServer
+        {
+            Hostname = $"busy-{Guid.NewGuid():N}"[..20],
+            IpAddress = "10.1.1.1",
+            Status = "Online",
+            MaxSessions = 100,
+            Farm = farm
+        };
+        var idle = new RdsServer
+        {
+            Hostname = $"idle-{Guid.NewGuid():N}"[..20],
+            IpAddress = "10.1.1.2",
+            Status = "Online",
+            MaxSessions = 100,
+            Farm = farm
+        };
+
+        await TestHelpers.WithDbAsync(_factory, async db =>
+        {
+            db.ServerFarms.Add(farm);
+            db.Servers.AddRange(busy, idle);
+            db.Sessions.AddRange(
+                new RdsSession
+                {
+                    UserId = Guid.Parse(TestHelpers.AdminId),
+                    ServerId = busy.Id,
+                    State = "Active",
+                    LastSeenAt = DateTime.UtcNow
+                },
+                new RdsSession
+                {
+                    UserId = Guid.Parse(TestHelpers.AdminId),
+                    ServerId = busy.Id,
+                    State = "Active",
+                    LastSeenAt = DateTime.UtcNow
+                });
+            await db.SaveChangesAsync();
+        });
+
+        var lb = _factory.Services.GetRequiredService<LoadBalancerService>();
+        var picked = await lb.GetBestServerAsync(farm.Id);
+
+        Assert.NotNull(picked);
+        Assert.Equal(idle.Id, picked!.Id);
+    }
+
+    [Fact]
+    public async Task RemoteAppLaunch_AndConnectApp_BindGatewayConnectionToSession()
+    {
+        var server = await TestHelpers.CreateServerAsync(_admin);
+        var app = await TestHelpers.CreateAppAsync(_admin, server.Id);
+
+        var launchResponse = await _admin.PostAsJsonAsync($"/api/apps/{app.Id}/launch", new
+        {
+            appId = app.Id,
+            username = "rds-user",
+            password = "rds-pass"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, launchResponse.StatusCode);
+        var launch = await launchResponse.Content.ReadFromJsonAsync<RemoteAppConnectionResponse>();
+        Assert.NotNull(launch);
+        Assert.False(string.IsNullOrWhiteSpace(launch!.LaunchId));
+        Assert.True(launch.SessionId.HasValue);
+
+        var created = await TestHelpers.GetSessionAsync(_factory, launch.SessionId!.Value);
+        Assert.Equal("Active", created.State);
+        Assert.Equal(app.Id, created.PublishedAppId);
+        Assert.Equal(server.Id, created.ServerId);
+
+        var connectResponse = await _admin.PostAsJsonAsync("/api/guac/connect-app", new
+        {
+            launchId = launch.LaunchId
+        });
+
+        Assert.Equal(HttpStatusCode.OK, connectResponse.StatusCode);
+        var bound = await TestHelpers.GetSessionAsync(_factory, launch.SessionId.Value);
+        Assert.False(string.IsNullOrWhiteSpace(bound.ConnectionId));
+
+        // launchId 是一次性凭据，重复兑换必须失败。
+        var replay = await _admin.PostAsJsonAsync("/api/guac/connect-app", new
+        {
+            launchId = launch.LaunchId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+
+        // 回归：含 PublishedApp 导航会话的列表序列化不能因循环引用返回 500。
+        var sessionsResponse = await _admin.GetAsync("/api/sessions");
+        Assert.Equal(HttpStatusCode.OK, sessionsResponse.StatusCode);
+    }
+}

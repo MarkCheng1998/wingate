@@ -44,7 +44,8 @@ public class TestWebApplicationFactory : WebApplicationFactory<Program>
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Register:Enabled"] = "true"
+                ["Register:Enabled"] = "true",
+                ["Gateway:InternalApiKey"] = "test-internal-key"
             });
         });
 
