@@ -1,5 +1,7 @@
 # WinGate — 远程桌面 & 应用发布系统
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 WinGate 是一个 Windows 原生的远程桌面和应用发布解决方案，对标 TSplus / Citrix Virtual Apps。
 
 ## 功能
@@ -134,9 +136,21 @@ wingate/
 
 - **替换所有默认密钥与凭据**：`appsettings.json` / `docker-compose.yml` 中的 `Jwt:Key`、`InternalApiKey`、数据库密码、SMTP 凭据等均为开发示例，不得用于生产。
 - **完成安全加固**：启用 HTTPS、收敛 CORS、限制管理接口与监控端点的访问、审查后端授权边界；当前版本仍存在 `docs/` 评审文档中列出的未闭环项与已知安全风险。
-- **自行确认第三方授权**：Apache Guacamole（Apache-2.0）、ASP.NET Core / React / Vite 等依赖遵循各自许可证；Windows RDS、SQL Server 等商业组件的授权需自行向相应厂商确认。
+- **自行确认第三方授权**：第三方组件（Guacamole、.NET、React 等）遵循各自许可证，完整清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)；Windows RDS、SQL Server 等商业组件的授权需自行向相应厂商确认。
 - 因使用本项目产生的任何直接或间接损失，作者不承担责任。
 
-## License
+## 开源协议
 
-本项目采用 MIT 协议，详见 [LICENSE](LICENSE)。
+本项目采用 **MIT License** 开源，详见 [LICENSE](LICENSE)。
+
+这意味着你可以自由地使用、复制、修改、合并、发布、分发、再许可和/或销售本软件的副本，唯一的要求是在所有副本或重要部分中保留版权声明和许可声明；本软件按“现状”提供，不附带任何明示或默示担保。
+
+主要第三方组件的许可证概览（完整清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）：
+
+| 组件 | 许可证 |
+|------|--------|
+| .NET 8 / ASP.NET Core / EF Core（Microsoft） | MIT |
+| React / React Router / TanStack Query / Vite / axios 等前端库 | MIT |
+| Apache Guacamole（guacd、guacamole-common-js） | Apache-2.0 |
+| TypeScript、xUnit | Apache-2.0 |
+| Microsoft SQL Server、Windows RDS | 商业许可，需自行获取授权 |
