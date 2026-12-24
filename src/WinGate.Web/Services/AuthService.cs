@@ -43,9 +43,14 @@ public class AuthService
             return new LoginResult(null, LoginError.AccountDisabled);
 
         // Check lockout
-        if (user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTime.UtcNow)
+        if (user.LockoutEnd.HasValue)
         {
-            return new LoginResult(null, LoginError.AccountLocked, user.LockoutEnd.Value);
+            if (user.LockoutEnd.Value > DateTime.UtcNow)
+                return new LoginResult(null, LoginError.AccountLocked, user.LockoutEnd.Value);
+
+            // 锁定期已过：重置失败计数，避免下一次输错立即再次锁定。
+            user.LockoutEnd = null;
+            user.FailedLoginAttempts = 0;
         }
 
         // Verify password
@@ -86,10 +91,20 @@ public class AuthService
         if (passwordError != null)
             throw new ArgumentException(passwordError);
 
+        if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.Email))
+            throw new ArgumentException("用户名和邮箱不能为空");
+
+        var username = request.Username.Trim();
+        var email = request.Email.Trim();
+        if (await _db.Users.AnyAsync(u => u.Username == username))
+            throw new ArgumentException("用户名已存在");
+        if (await _db.Users.AnyAsync(u => u.Email == email))
+            throw new ArgumentException("邮箱已被注册");
+
         var user = new User
         {
-            Username = request.Username,
-            Email = request.Email,
+            Username = username,
+            Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             Role = "User"
         };
@@ -144,7 +159,9 @@ public class AuthService
     public async Task<LoginResult> VerifyTwoFactorAsync(Guid userId, string code)
     {
         var user = await _db.Users.FindAsync(userId);
-        if (user == null) return new LoginResult(null, LoginError.InvalidCredentials);
+        if (user == null || !user.IsActive) return new LoginResult(null, LoginError.InvalidCredentials);
+        if (!user.TwoFactorEnabled || !user.TwoFactorVerified)
+            return new LoginResult(null, LoginError.InvalidCredentials);
 
         bool valid = user.TwoFactorMethod switch
         {
@@ -167,7 +184,9 @@ public class AuthService
     public async Task<LoginResult> VerifyTwoFactorEmailAsync(Guid userId)
     {
         var user = await _db.Users.FindAsync(userId);
-        if (user == null) return new LoginResult(null, LoginError.InvalidCredentials);
+        if (user == null || !user.IsActive) return new LoginResult(null, LoginError.InvalidCredentials);
+        if (!user.TwoFactorEnabled || !user.TwoFactorVerified || user.TwoFactorMethod != "Email")
+            return new LoginResult(null, LoginError.InvalidCredentials);
 
         user.FailedLoginAttempts = 0;
         user.LockoutEnd = null;

@@ -40,7 +40,15 @@ public class FarmsController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest(new { error = "农场名称不能为空" });
 
-        var farm = await _farm.CreateAsync(request);
+        FarmResponse farm;
+        try
+        {
+            farm = await _farm.CreateAsync(request);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
         await _audit.LogAsync("Farm.Create", $"农场 '{request.Name}' 已创建");
         return CreatedAtAction(nameof(GetById), new { id = farm.Id }, farm);
     }
@@ -48,7 +56,15 @@ public class FarmsController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateFarmRequest request)
     {
-        var updated = await _farm.UpdateAsync(id, request);
+        bool updated;
+        try
+        {
+            updated = await _farm.UpdateAsync(id, request);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
         if (!updated) return NotFound();
         await _audit.LogAsync("Farm.Update", $"农场 {id} 已更新");
         return Ok(new { message = "已更新" });

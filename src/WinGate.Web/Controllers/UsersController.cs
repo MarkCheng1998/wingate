@@ -76,6 +76,10 @@ public class UsersController : ControllerBase
     [HttpPost("{id:guid}/reset-password")]
     public async Task<IActionResult> ResetPassword(Guid id, [FromBody] ResetPasswordRequest req)
     {
+        var strengthError = AuthService.ValidatePasswordStrength(req.NewPassword);
+        if (strengthError != null)
+            return BadRequest(new { error = strengthError });
+
         var ok = await _users.ResetPasswordAsync(id, req.NewPassword);
         if (!ok) return NotFound();
         await _audit.LogAsync("User.PasswordReset", $"Password reset for user {id}");

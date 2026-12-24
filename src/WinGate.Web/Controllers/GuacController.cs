@@ -152,10 +152,21 @@ public class GuacController : ControllerBase
         else
         {
             // Legacy path kept for older clients that still POST raw fields.
+            // 与桌面连接保持一致：目标必须是库内已注册且在线服务器，
+            // 不能信任浏览器传入的任意 hostname/port。
             if (string.IsNullOrWhiteSpace(request.Hostname))
                 return BadRequest(new { error = "hostname is required" });
-            hostname = request.Hostname;
-            port = request.Port;
+
+            var target = request.Hostname.Trim();
+            var server = await _db.Servers.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Hostname == target || s.IpAddress == target);
+            if (server is null)
+                return BadRequest(new { error = "目标服务器不存在，请从服务器列表中选择" });
+            if (!string.Equals(server.Status, "Online", StringComparison.OrdinalIgnoreCase))
+                return StatusCode(403, new { error = "目标服务器当前不可用" });
+
+            hostname = server.Hostname;
+            port = server.Port;
             username = request.Username ?? "";
             password = request.Password ?? "";
             program = request.RemoteAppProgram ?? "";

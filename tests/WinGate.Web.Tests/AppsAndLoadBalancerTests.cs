@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WinGate.Shared.Models;
@@ -100,6 +101,14 @@ public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
         var server = await TestHelpers.CreateServerAsync(admin);
         var app = await TestHelpers.CreateAppAsync(admin, server.Id);
 
+        var mismatch = await admin.PostAsJsonAsync($"/api/apps/{app.Id}/launch", new
+        {
+            appId = Guid.NewGuid(),
+            username = "rds-user",
+            password = "rds-pass"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+
         var launchResponse = await admin.PostAsJsonAsync($"/api/apps/{app.Id}/launch", new
         {
             appId = app.Id,
@@ -137,5 +146,49 @@ public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
         // 回归：含 PublishedApp 导航会话的列表序列化不能因循环引用返回 500。
         var sessionsResponse = await admin.GetAsync("/api/sessions");
         Assert.Equal(HttpStatusCode.OK, sessionsResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConnectApp_LegacyRawFields_RequiresRegisteredOnlineServer()
+    {
+        using var admin = await TestHelpers.CreateAdminClientAsync(_factory);
+
+        var spoofed = await admin.PostAsJsonAsync("/api/guac/connect-app", new
+        {
+            hostname = "evil.example.com",
+            port = 3389,
+            username = "u",
+            password = "p",
+            remoteAppProgram = "notepad.exe"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, spoofed.StatusCode);
+
+        var server = await TestHelpers.CreateServerAsync(admin);
+        var ok = await admin.PostAsJsonAsync("/api/guac/connect-app", new
+        {
+            hostname = server.Hostname,
+            port = 9999,
+            username = "u",
+            password = "p",
+            remoteAppProgram = "notepad.exe"
+        });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        using var doc = JsonDocument.Parse(await ok.Content.ReadAsStringAsync());
+        var parameters = doc.RootElement.GetProperty("parameters");
+        Assert.Equal(server.Hostname, parameters.GetProperty("hostname").GetString());
+        Assert.Equal(server.Port, parameters.GetProperty("port").GetInt32());
+
+        var offline = await admin.PutAsJsonAsync($"/api/servers/{server.Id}", new
+        {
+            status = "Offline"
+        });
+        Assert.Equal(HttpStatusCode.OK, offline.StatusCode);
+
+        var rejected = await admin.PostAsJsonAsync("/api/guac/connect-app", new
+        {
+            hostname = server.Hostname,
+            remoteAppProgram = "notepad.exe"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
     }
 }

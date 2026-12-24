@@ -79,10 +79,13 @@ public class AppsController : ControllerBase
     [HttpPost("{id:guid}/launch")]
     public async Task<IActionResult> LaunchApp(Guid id, [FromBody] RemoteAppLaunchRequest request)
     {
+        if (request.AppId != Guid.Empty && request.AppId != id)
+            return BadRequest(new { error = "请求体 appId 与路径不一致" });
+
         var userId = Guid.Parse(User.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier)!);
         var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-        var result = await _remoteApp.LaunchRemoteAppAsync(request, userId, clientIp);
+        var result = await _remoteApp.LaunchRemoteAppAsync(request with { AppId = id }, userId, clientIp);
         if (result == null)
             return BadRequest(new { error = "无法启动应用——应用已禁用或没有可用服务器" });
 

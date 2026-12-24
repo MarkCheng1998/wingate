@@ -49,6 +49,9 @@ public class AuditService
         DateTime? from = null,
         DateTime? to = null)
     {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+
         var query = _db.ConnectionLogs.AsQueryable();
 
         if (!string.IsNullOrEmpty(eventType))

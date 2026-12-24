@@ -172,6 +172,8 @@ public class AuthController : ControllerBase
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var user = await _auth.GetUserByIdAsync(userId);
         if (user == null) return NotFound();
+        if (user.TwoFactorEnabled && user.TwoFactorVerified)
+            return BadRequest(new { error = "已启用双因子认证，请先禁用后再重新设置" });
 
         var secret = TotpService.GenerateSecret();
         await _auth.SetTotpSecretAsync(userId, secret); // Save secret so user can verify later
@@ -251,6 +253,8 @@ public class AuthController : ControllerBase
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var user = await _auth.GetUserByIdAsync(userId);
         if (user == null) return NotFound();
+        if (user.TwoFactorEnabled && user.TwoFactorVerified)
+            return BadRequest(new { error = "已启用双因子认证，请先禁用后再重新设置" });
 
         // User provides the secret key from setup, we verify their code
         if (string.IsNullOrEmpty(user.TotpSecret))

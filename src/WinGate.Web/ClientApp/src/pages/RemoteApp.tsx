@@ -18,12 +18,36 @@ interface AppConnInfo {
   port: number;
 }
 
+interface ConnectAppResponse {
+  wsUrl: string;
+  ticket?: string;
+  connectionId: string;
+  sessionId?: string;
+  parameters: Record<string, unknown>;
+}
+
+// StrictMode 下 effect 会 setup→cleanup→setup 执行两次；launchId 是服务端一次性凭据，
+// 必须复用同一个 in-flight 请求，否则第二次请求会因凭据已被消费而失败。
+const connectAppRequests = new Map<string, Promise<ConnectAppResponse>>();
+
+function requestConnectApp(launchId: string): Promise<ConnectAppResponse> {
+  const existing = connectAppRequests.get(launchId);
+  if (existing) return existing;
+  const request = api
+    .post<ConnectAppResponse>('/guac/connect-app', { launchId, width: 1280, height: 720 })
+    .then(r => r.data);
+  connectAppRequests.set(launchId, request);
+  request.finally(() => connectAppRequests.delete(launchId)).catch(() => undefined);
+  return request;
+}
+
 export default function RemoteApp() {
   const location = useLocation();
   const navigate = useNavigate();
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
   const [statusText, setStatusText] = useState('正在连接...');
+  const [sessionId, setSessionId] = useState<string | undefined>(undefined);
   const appInfo = location.state as AppConnInfo | null;
 
   const { displayRef, start, stop } = useGuacSession();
@@ -37,30 +61,22 @@ export default function RemoteApp() {
         // Only send the opaque launchId — no credentials ever touch the browser.
         // The server exchanges it for the parked username/password/program.
         const launchId = appInfo.launchId || appInfo.connectionId;
-        const res = await api.post<{
-          wsUrl: string;
-          ticket?: string;
-          connectionId: string;
-          sessionId?: string;
-          parameters: Record<string, unknown>;
-        }>('/guac/connect-app', {
-          launchId,
-          width: 1280,
-          height: 720,
-        });
+        const data = await requestConnectApp(launchId);
         if (cancelled) return;
 
+        const activeSessionId = data.sessionId ?? appInfo.sessionId;
+        setSessionId(activeSessionId);
         setConnected(true);
         start({
-          wsUrl: res.data.wsUrl,
-          ticket: res.data.ticket,
-          connectionId: res.data.connectionId,
-          sessionId: res.data.sessionId ?? appInfo.sessionId,
-          parameters: res.data.parameters,
+          wsUrl: data.wsUrl,
+          ticket: data.ticket,
+          connectionId: data.connectionId,
+          sessionId: activeSessionId,
+          parameters: data.parameters,
           onStatus: setStatusText,
           onError: message => { setError(message); setConnected(false); },
           onDisconnected: () => {
-            if (appInfo.sessionId) api.delete(`/sessions/${appInfo.sessionId}`).catch(() => undefined);
+            if (activeSessionId) api.delete(`/sessions/${activeSessionId}`).catch(() => undefined);
             setConnected(false);
           },
         });
@@ -74,8 +90,8 @@ export default function RemoteApp() {
   }, [appInfo, start]);
 
   const handleDisconnect = () => {
-    if (appInfo?.sessionId) {
-      api.delete(`/sessions/${appInfo.sessionId}`).catch(() => undefined);
+    if (sessionId) {
+      api.delete(`/sessions/${sessionId}`).catch(() => undefined);
     }
     stop();
     navigate('/apps');

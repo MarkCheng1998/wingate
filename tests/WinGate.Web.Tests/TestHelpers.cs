@@ -12,6 +12,7 @@ internal static class TestHelpers
 {
     public const string AdminId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     public const string InternalApiKey = "test-internal-key";
+    public const string UserPassword = "StrongPass1!";
 
     public static async Task<AuthResponse> LoginAsAdminAsync(HttpClient client)
     {

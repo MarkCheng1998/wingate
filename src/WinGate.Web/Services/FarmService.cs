@@ -47,10 +47,13 @@ public class FarmService
 
     public async Task<FarmResponse> CreateAsync(CreateFarmRequest req)
     {
+        await ValidateNameAsync(req.Name, excludeId: null);
+        ValidateMode(req.LoadBalancingMode);
+
         var farm = new ServerFarm
         {
             Id = Guid.NewGuid(),
-            Name = req.Name,
+            Name = req.Name.Trim(),
             Description = req.Description,
             LoadBalancingMode = req.LoadBalancingMode,
             IsEnabled = true
@@ -67,9 +70,17 @@ public class FarmService
         var farm = await _db.ServerFarms.FindAsync(id);
         if (farm == null) return false;
 
-        if (req.Name is not null) farm.Name = req.Name;
+        if (req.Name is not null)
+        {
+            await ValidateNameAsync(req.Name, excludeId: id);
+            farm.Name = req.Name.Trim();
+        }
         if (req.Description is not null) farm.Description = req.Description;
-        if (req.LoadBalancingMode is not null) farm.LoadBalancingMode = req.LoadBalancingMode;
+        if (req.LoadBalancingMode is not null)
+        {
+            ValidateMode(req.LoadBalancingMode);
+            farm.LoadBalancingMode = req.LoadBalancingMode;
+        }
         if (req.IsEnabled.HasValue) farm.IsEnabled = req.IsEnabled.Value;
 
         await _db.SaveChangesAsync();
@@ -111,5 +122,22 @@ public class FarmService
         server.FarmId = null;
         await _db.SaveChangesAsync();
         return true;
+    }
+
+    private async Task ValidateNameAsync(string name, Guid? excludeId)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("农场名称不能为空");
+
+        var trimmed = name.Trim();
+        var exists = await _db.ServerFarms.AnyAsync(f =>
+            f.Name == trimmed && (!excludeId.HasValue || f.Id != excludeId.Value));
+        if (exists) throw new ArgumentException("农场名称已存在");
+    }
+
+    private static void ValidateMode(string mode)
+    {
+        if (mode is not ("LeastSessions" or "RoundRobin" or "Random"))
+            throw new ArgumentException("不支持的负载均衡模式");
     }
 }

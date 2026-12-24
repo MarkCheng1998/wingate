@@ -25,6 +25,9 @@ public class AuditController : ControllerBase
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null)
     {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+
         var (items, total) = await _audit.QueryAsync(
             page, pageSize, eventType, userId, from, to);
 

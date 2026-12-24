@@ -35,9 +35,10 @@ public class TotpService
         return (code % 1_000_000).ToString("D6");
     }
 
-    public static bool VerifyTotp(string base32Secret, string code, int windowSize = 1)
+    public static bool VerifyTotp(string? base32Secret, string? code, int windowSize = 1)
     {
-        if (code.Length != 6) return false;
+        if (string.IsNullOrWhiteSpace(base32Secret) || string.IsNullOrWhiteSpace(code) || code.Length != 6)
+            return false;
 
         for (var i = -windowSize; i <= windowSize; i++)
         {
