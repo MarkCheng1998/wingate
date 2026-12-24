@@ -246,7 +246,7 @@ private bool VerifyEmailCode(Guid userId, string code)
 
 ## 7. 修复状态追踪（2026-12-21 更新）
 
-> 用户已要求"按顺序修"，下列修复已完成于工作区（尚未提交/推送）。
+> 用户已要求"按顺序修"，下列修复已于 2026-12-24 提交并推送到 GitHub（commit `7df1fca`，CI 已验证）。
 
 | 编号 | 状态 | 修复要点 |
 |---|---|---|
@@ -264,13 +264,13 @@ private bool VerifyEmailCode(Guid userId, string code)
 | P2-4 打印键 0xFFE9 | ⏸ 未处理 | 需真实 guacd 环境核对打印流触发方式 |
 | P2-6 内联样式 | ⏸ 未处理 | 大规模重构，收益/风险比低，暂缓 |
 | P2-8 JWT 占位符 | ⏸ 未处理 | 生产用 `Jwt__Key` 环境变量覆盖即可（已有 fail-fast） |
-| P2-9 测试硬编码凭据 | ⏸ 未处理 | 集成测试 23/25 失败：InMemory provider 与 `IpSecurityService` LINQ 不兼容，属既有测试债 |
+| P2-9 测试硬编码凭据 | ⚠️ 部分处理 | 测试工厂已改用 SQLite 内存库，CI 全部通过；测试仍使用种子 admin 凭据 |
 | P2-10 阈值文档 | ⏸ 未处理 | 账户锁 5 次 / IP 封 20 次，建议补运维文档 |
 
 ### 修复后验证
 - Web / Gateway 编译：均 0 Warning / 0 Error
 - 前端 `tsc -b` + `vite build`：通过（1.06s，16 chunk）
-- 集成测试：23/25 失败，根因为测试工厂 InMemory provider 与生产 Sqlite 的 LINQ 翻译差异（既有问题，非本次修复引入）
+- 集成测试：测试工厂改为 SQLite 后全部通过（GitHub Actions CI 已验证）
 
 ---
 

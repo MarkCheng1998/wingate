@@ -9,12 +9,14 @@ WinGate 是一个 Windows 原生的远程桌面和应用发布解决方案，对
 - [x] 用户认证 (JWT)
 - [x] RDS 会话管理 (WMI)
 - [x] HTML5 Web 客户端
-- [x] 管理仪表盘 (实时会话列表)
+- [x] 管理仪表盘 (实时会话列表 / 历史会话)
 - [x] RESTful API + Swagger 文档
-- [ ] 应用发布 (RemoteApp) — Phase 2
-- [ ] 负载均衡 & Farm 管理 — Phase 2
-- [ ] 双因子认证 — Phase 2
-- [ ] 打印重定向 — Phase 2
+- [x] 应用发布 (RemoteApp)
+- [x] 负载均衡 & Farm 管理
+- [x] 双因子认证 (TOTP / Email 验证码)
+- [x] 打印重定向（打印任务下载为 PDF）
+- [x] 安全防护（登录锁定、IP 黑名单、审计日志）
+- [x] 通知中心 & 系统健康
 
 ## 架构
 
@@ -29,9 +31,9 @@ WinGate 是一个 Windows 原生的远程桌面和应用发布解决方案，对
 | 层 | 技术 |
 |----|------|
 | 后端 | C# 12 / .NET 8 / ASP.NET Core / EF Core |
-| 前端 | React 18 / TypeScript / Vite |
+| 前端 | React 19 / TypeScript / Vite |
 | 协议 | RDP + Apache Guacamole (HTML5) |
-| 数据库 | SQL Server |
+| 数据库 | SQLite（默认）/ SQL Server（可选） |
 | 管理 | WMI (Windows Management Instrumentation) |
 
 ## 快速开始
@@ -41,12 +43,12 @@ WinGate 是一个 Windows 原生的远程桌面和应用发布解决方案，对
 - Windows Server 2016+ (需安装 Remote Desktop Services 角色)
 - .NET 8 SDK
 - Node.js 18+
-- SQL Server (本地或 Docker)
+- 数据库：默认使用 SQLite（`src/WinGate.Web/wingate.db`），可选 SQL Server (本地或 Docker)
 
 ### 开发环境
 
 ```bash
-# 1. 启动 SQL Server (Docker)
+# 1. (可选) 启动 SQL Server (Docker)；不配置连接串时默认使用 SQLite
 docker-compose -f deploy/docker-compose.yml up -d sqlserver
 
 # 2. 启动后端 API
@@ -96,6 +98,19 @@ Start-Service WinGate
 执行过 `npm ci && npm run build`，可加 `-p:SkipFrontendBuild=true` 跳过重复
 构建（dist 仍会被复制到发布目录）。
 
+### Docker Compose 部署
+
+```bash
+# 1. 准备服务间认证密钥
+cp .env.example .env
+# 编辑 .env，将 WINGATE_INTERNAL_KEY 改为随机长字符串
+
+# 2. 构建并启动 Web / Gateway / guacd / SQL Server
+docker compose up -d --build
+# → Web:     http://localhost:8080
+# → Gateway: http://localhost:5001
+```
+
 ## 项目结构
 
 ```
@@ -111,7 +126,7 @@ wingate/
 │   │   └── RdsManager.cs    # WMI 会话查询/断开/注销
 │   ├── WinGate.Shared/      # 共享模型
 │   │   └── Models/          # User, RdsSession, PublishedApp, RdsServer
-│   └── WinGate.Gateway/     # 安全网关 (Phase 2)
+│   └── WinGate.Gateway/     # WebSocket ↔ guacd 安全网关
 ├── tests/
 ├── deploy/
 │   ├── setup.ps1            # Windows 部署脚本
@@ -119,16 +134,13 @@ wingate/
 └── README.md
 ```
 
-## Phase 2 规划
+## 当前限制 / 后续计划
 
-| 功能 | 说明 |
+| 项目 | 说明 |
 |------|------|
-| 应用发布 | RemoteApp — 发布单个 .exe |
-| 负载均衡 | 多服务器 Farm + 会话分发 |
-| WebSocket 隧道 | RDP-over-WebSocket |
-| 2FA | TOTP / Email 验证码 |
-| 打印重定向 | Universal Printer |
-| 安全防护 | 暴力破解检测、IP 黑名单 |
+| 多实例横向扩展 | Gateway 连接计数、RemoteApp 启动凭据缓存仍在进程内存，多副本部署需改为分布式缓存 |
+| 端到端验证 | 需在真实 Windows Server RDS + guacd 环境验证远程桌面/应用链路 |
+| 内联样式重构 | 部分前端页面仍有较多内联样式，后续逐步收敛到 CSS 类 |
 
 ## 商用提醒
 
