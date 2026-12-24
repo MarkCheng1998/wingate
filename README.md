@@ -121,6 +121,30 @@ docker compose up -d --build
 # → Gateway: http://localhost:5001
 ```
 
+### 多用户并发登录主机
+
+WinGate 的应用层（Web → Gateway → guacd）每个连接都是独立的 RDP 会话；多用户同时登录同一个
+Windows 主机的真正限制在于主机的 TermService：
+
+- **Windows Server**：安装 Remote Desktop Services 角色并配置 RDS 授权；同一账号多会话需 `fSingleSessionPerUser=0`。
+- **Windows 10/11 客户端**：系统默认只允许一个远程会话，需要通过
+  [RDP Wrapper](https://github.com/stascorp/rdpwrap)（Apache-2.0，第三方）解除限制。
+
+仓库提供了可选的检测/配置脚本（详见 [docs/multisession.md](docs/multisession.md)）：
+
+```powershell
+# 只检测本机多会话能力
+.\deploy\enable-multisession.ps1 -CheckOnly
+
+# Windows 客户端：安装 RDP Wrapper 并应用匹配的 rdpwrap.ini
+.\deploy\enable-multisession.ps1 -DownloadRdpWrap -RdpWrapIniPath .\rdpwrap.ini
+
+# Windows Server：安装 RDS 角色并允许同账号多会话
+.\deploy\enable-multisession.ps1 -Mode Server -InstallRdsRole
+```
+
+管理员也可在「系统健康」页查看当前主机的多会话能力检测结果。
+
 ## 项目结构
 
 ```

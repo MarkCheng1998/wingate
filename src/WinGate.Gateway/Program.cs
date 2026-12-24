@@ -195,20 +195,29 @@ app.Map("/gateway/ws", async (HttpContext context) =>
     // Extract user info from token
     var userId = principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
     var maxSessionsClaim = principal.FindFirstValue("maxSessions");
-    var maxSessions = int.TryParse(maxSessionsClaim, out var ms) ? ms : 1;
+    var maxSessions = int.TryParse(maxSessionsClaim, out var ms) && ms > 0 ? ms : 1;
 
-    // ── Session limit check ──
-    var currentCount = activeConnections.GetOrAdd(userId, 0);
-    if (currentCount >= maxSessions)
+    // ── Session limit check（原子预留名额，避免并发握手同时通过检查）──
+    var reserved = false;
+    while (true)
     {
+        var currentCount = activeConnections.GetOrAdd(userId, 0);
+        if (currentCount >= maxSessions) break;
+        if (activeConnections.TryUpdate(userId, currentCount + 1, currentCount))
+        {
+            reserved = true;
+            break;
+        }
+    }
+
+    if (!reserved)
+    {
+        var currentCount = activeConnections.GetOrAdd(userId, 0);
         context.Response.StatusCode = 429;
         await context.Response.WriteAsync(
             $"Session limit reached ({currentCount}/{maxSessions}). Close an existing session first.");
         return;
     }
-
-    // Reserve a slot
-    activeConnections[userId] = currentCount + 1;
 
     GatewayTunnelHandle? handle = null;
     CancellationTokenSource? linkedCts = null;

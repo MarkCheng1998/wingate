@@ -23,6 +23,8 @@ public class HealthAndNotificationsTests : IClassFixture<TestWebApplicationFacto
         Assert.Equal("healthy", doc.RootElement.GetProperty("web").GetString());
         Assert.True(doc.RootElement.TryGetProperty("gateway", out _));
         Assert.True(doc.RootElement.TryGetProperty("guacd", out _));
+        Assert.True(doc.RootElement.TryGetProperty("host", out var host));
+        Assert.True(host.TryGetProperty("multiSessionReady", out _));
     }
 
     [Fact]

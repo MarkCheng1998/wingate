@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WinGate.Server;
 
 namespace WinGate.Web.Controllers;
 
@@ -15,11 +16,13 @@ public class HealthController : ControllerBase
 {
     private readonly IConfiguration _config;
     private readonly IHttpClientFactory _httpFactory;
+    private readonly RdsManager _rds;
 
-    public HealthController(IConfiguration config, IHttpClientFactory httpFactory)
+    public HealthController(IConfiguration config, IHttpClientFactory httpFactory, RdsManager rds)
     {
         _config = config;
         _httpFactory = httpFactory;
+        _rds = rds;
     }
 
     [HttpGet]
@@ -32,6 +35,7 @@ public class HealthController : ControllerBase
             web = "healthy",
             gateway,
             guacd,
+            host = _rds.GetHostMultiSessionInfo(),
             timestamp = DateTime.UtcNow
         });
     }

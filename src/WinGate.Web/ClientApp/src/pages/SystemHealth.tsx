@@ -7,6 +7,17 @@ interface HealthResponse {
   web: string;
   gateway: string;
   guacd: string;
+  host?: {
+    isWindows: boolean;
+    osCaption: string;
+    osVersion: string;
+    osBuild: string;
+    isWindowsServer: boolean;
+    rdpWrapInstalled: boolean;
+    singleSessionPerUser: boolean | null;
+    multiSessionReady: boolean;
+    recommendation: string;
+  };
   timestamp: string;
 }
 
@@ -57,6 +68,30 @@ export default function SystemHealth() {
             <StatusCard label="Gateway" value={data.gateway} hint="WebSocket 隧道（端口以配置为准）" />
             <StatusCard label="guacd" value={data.guacd} hint="RDP 协议代理（端口以配置为准）" />
           </div>
+          {data.host && (
+            <section className="card card-pad" style={{ marginTop: 16 }}>
+              <div className="section-title">主机多会话能力</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
+                <span className={`badge ${!data.host.isWindows ? '' : data.host.multiSessionReady ? 'badge-success' : 'badge-warning'}`}>
+                  <span className="status-dot" />
+                  {!data.host.isWindows
+                    ? '不适用'
+                    : data.host.multiSessionReady
+                      ? '支持多用户并发会话'
+                      : '仅单会话'}
+                </span>
+                {data.host.isWindows && (
+                  <span className="cell-muted" style={{ fontSize: 12 }}>
+                    {data.host.osCaption} · Build {data.host.osBuild} · {data.host.isWindowsServer ? 'Windows Server' : 'Windows 客户端'}
+                    {data.host.isWindowsServer ? '' : data.host.rdpWrapInstalled ? ' · RDP Wrapper 已安装' : ' · 未检测到 RDP Wrapper'}
+                  </span>
+                )}
+              </div>
+              {data.host.recommendation && (
+                <p className="page-subtitle" style={{ marginTop: 10 }}>{data.host.recommendation}</p>
+              )}
+            </section>
+          )}
           <div className="cell-muted" style={{ marginTop: 16, fontSize: 12 }}>
             探测时间：{new Date(data.timestamp).toLocaleString('zh-CN')}
           </div>

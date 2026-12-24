@@ -75,7 +75,10 @@ public class GuacController : ControllerBase
             return StatusCode(403, new { error = "目标服务器当前不可用" });
 
         var connectionId = Guid.NewGuid().ToString("N");
-        var ticket = _tickets.Issue(CurrentUserId, CurrentMaxSessions);
+        var maxSessions = await GetEffectiveMaxSessionsAsync();
+        if (maxSessions is null)
+            return StatusCode(403, new { error = "账户已被禁用" });
+        var ticket = _tickets.Issue(CurrentUserId, maxSessions.Value);
 
         // 桌面连接建档：让仪表盘会话列表 / 结束会话 / 会话指标能看到真实连接。
         // 建档失败不阻断连接本身（监控是旁路能力），仅记录 sessionId 供前端断开时回写状态。
@@ -178,7 +181,10 @@ public class GuacController : ControllerBase
             return BadRequest(new { error = "remoteAppProgram is required" });
 
         var connectionId = Guid.NewGuid().ToString("N");
-        var ticket = _tickets.Issue(CurrentUserId, CurrentMaxSessions);
+        var maxSessions = await GetEffectiveMaxSessionsAsync();
+        if (maxSessions is null)
+            return StatusCode(403, new { error = "账户已被禁用" });
+        var ticket = _tickets.Issue(CurrentUserId, maxSessions.Value);
 
         // 把网关连接 id 绑定到 launch 时建档的会话，管理员结束会话时可强制关闭隧道。
         if (sessionId.HasValue)
@@ -222,8 +228,25 @@ public class GuacController : ControllerBase
     private string CurrentUserId =>
         User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
 
-    private int CurrentMaxSessions =>
-        int.TryParse(User.FindFirstValue("maxSessions"), out var m) ? m : 1;
+    /// <summary>
+    /// 每次签发网关票据都读取数据库中的最新并发上限，避免管理员修改 MaxSessions 后
+    /// 用户仍被登录 JWT 里的旧 claim 限制到重新登录为止。
+    /// </summary>
+    private async Task<int?> GetEffectiveMaxSessionsAsync()
+    {
+        if (Guid.TryParse(CurrentUserId, out var userId))
+        {
+            var user = await _db.Users.AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new { u.IsActive, u.MaxSessions })
+                .FirstOrDefaultAsync();
+            if (user is null || !user.IsActive) return null;
+            return Math.Max(1, user.MaxSessions);
+        }
+
+        // 兼容历史 token：用户 id 不是 Guid 时回退到 JWT claim。
+        return int.TryParse(User.FindFirstValue("maxSessions"), out var m) && m > 0 ? m : 1;
+    }
 }
 
 public record GuacConnectionRequest(

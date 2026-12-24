@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.IdentityModel.Tokens.Jwt;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -190,5 +191,30 @@ public class SessionLifecycleIntegrationTests : IClassFixture<TestWebApplication
         Assert.Equal("Active", session.State);
         Assert.Equal(server.Id, session.ServerId);
         Assert.NotNull(session.ConnectionId);
+    }
+
+    [Fact]
+    public async Task GuacConnect_UsesLatestMaxSessionsFromDatabase()
+    {
+        using var admin = await TestHelpers.CreateAdminClientAsync(_factory);
+        // 管理员登录时 JWT 里的 maxSessions claim 是旧值；通过 API 修改后应立刻生效。
+        var update = await admin.PutAsJsonAsync($"/api/users/{TestHelpers.AdminId}/max-sessions", new
+        {
+            maxSessions = 4
+        });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        var server = await TestHelpers.CreateServerAsync(admin);
+        var response = await admin.PostAsJsonAsync("/api/guac/connect", new
+        {
+            serverId = server.Id,
+            username = "u",
+            password = "p"
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var ticket = doc.RootElement.GetProperty("ticket").GetString();
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(ticket);
+        Assert.Contains(jwt.Claims, c => c.Type == "maxSessions" && c.Value == "4");
     }
 }

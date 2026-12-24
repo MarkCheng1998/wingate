@@ -109,6 +109,9 @@ public class RdsManager
         };
     }
 
+    /// <summary>探测本机是否具备多用户并发 RDP 会话能力（Windows Server/RDS 或 RDP Wrapper）。</summary>
+    public HostMultiSessionInfo GetHostMultiSessionInfo() => HostCapabilityProbe.Probe();
+
     private static DateTime? ParseWmiDate(object? value)
     {
         if (!OperatingSystem.IsWindows()) return null;

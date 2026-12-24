@@ -48,6 +48,7 @@ WinGate 主项目采用 MIT 许可证（见 [LICENSE](LICENSE)）。本项目在
 | 组件 | 许可证 / 授权方式 | 备注 |
 |------|------------------|------|
 | Apache Guacamole `guacd`（Docker 镜像 `guacamole/guacd`） | Apache-2.0 | 独立进程，通过 Guacamole 协议与网关通信 |
+| RDP Wrapper Library（可选，不随仓库分发） | Apache-2.0 | Windows 客户端多用户并发 RDP 会话所需，由 `deploy/enable-multisession.ps1` 按需安装/配置 |
 | Microsoft SQL Server | 商业许可 | 开发可使用 Express / Developer 版，生产需自行获取授权 |
 | Windows Server / Remote Desktop Services (RDS) | 商业许可 | 由 Windows Server 许可证涵盖，需自行确认合规 |
 
