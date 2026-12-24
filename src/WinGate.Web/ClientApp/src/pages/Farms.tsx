@@ -221,7 +221,7 @@ export default function Farms() {
       {farms && farms.length > 0 && (
         <div style={{ marginTop: 32 }}>
           <div className="page-header" style={{ marginBottom: 14 }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff' }}>服务器分配</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)' }}>服务器分配</h2>
           </div>
           <div className="table-wrap">
             <div className="table-scroll">

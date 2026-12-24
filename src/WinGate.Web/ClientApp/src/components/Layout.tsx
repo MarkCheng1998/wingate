@@ -87,7 +87,7 @@ function Brand() {
       </span>
       <div>
         <div className="brand-name">WinGate</div>
-        <div className="brand-sub">REMOTE WORKSPACE</div>
+        <div className="brand-sub">管理控制台</div>
       </div>
     </div>
   );
@@ -185,10 +185,6 @@ export default function Layout() {
               <LogoutIcon />
             </button>
           </div>
-          <button className="btn btn-ghost" style={{ width: '100%' }} onClick={handleLogout}>
-            <LogoutIcon />
-            退出登录
-          </button>
         </div>
       </aside>
 
@@ -250,7 +246,7 @@ export default function Layout() {
                 </div>
               )}
             </div>
-            <span className="badge badge-purple">{isAdmin ? 'Admin' : 'User'}</span>
+            <span className="badge">{isAdmin ? 'Admin' : 'User'}</span>
           </div>
         </header>
 

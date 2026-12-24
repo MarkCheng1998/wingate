@@ -39,6 +39,13 @@ function stateTone(state: string): string {
   return 'badge-danger';
 }
 
+function stateLabel(state: string): string {
+  if (state === 'Active') return '活跃';
+  if (state === 'Disconnected') return '已断开';
+  if (state === 'LoggedOff') return '已结束';
+  return state;
+}
+
 /**
  * 用真实时间戳生成最近 7 个时间桶的累计曲线。
  * 替代原先硬编码的假趋势；无时序来源的指标用当前值平线，避免误导。
@@ -110,32 +117,25 @@ export default function Dashboard() {
   const stats: Stat[] = [
     {
       label: '活跃会话', value: activeSessions, icon: 'activity',
-      color: '#4c8dff', tint: 'var(--primary-soft)',
+      color: 'var(--primary)', tint: 'var(--primary-soft)',
       trend: cumulativeTrend(sessions?.filter(s => s.state === 'Active').map(s => s.connectedAt) ?? []),
     },
     {
       label: '断开会话', value: disconnectedSessions, icon: 'clock',
-      color: '#fbbf24', tint: 'var(--warning-soft)',
+      color: 'var(--warning)', tint: 'var(--warning-soft)',
       trend: cumulativeTrend(sessions?.filter(s => s.state === 'Disconnected').map(s => s.connectedAt) ?? []),
     },
     {
       label: '在线服务器', value: onlineServers, suffix: `/${totalServers}`, icon: 'servers',
-      color: '#34d399', tint: 'var(--success-soft)',
+      color: 'var(--success)', tint: 'var(--success-soft)',
       trend: flatTrend(onlineServers),
     },
     {
       label: '已发布应用', value: totalApps, icon: 'box',
-      color: '#a78bfa', tint: 'var(--purple-soft)',
+      color: 'var(--text-secondary)', tint: 'var(--bg-hover)',
       trend: flatTrend(totalApps),
     },
   ];
-
-  // 光标跟随光晕：写入 CSS 变量供 ::before 使用
-  const handleStatMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-    e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
-  };
 
   return (
     <div className="page">
@@ -147,7 +147,7 @@ export default function Dashboard() {
       )}
       <div className="page-header">
         <div>
-          <h1 className="page-title"><span className="text-shimmer">仪表盘</span></h1>
+          <h1 className="page-title">仪表盘</h1>
           <p className="page-subtitle">WinGate 远程桌面管理概览 · 数据自动刷新</p>
         </div>
         <button className="btn btn-primary" onClick={() => navigate('/remote')}>
@@ -161,7 +161,6 @@ export default function Dashboard() {
           <div
             className="stat-card"
             key={stat.label}
-            onMouseMove={handleStatMove}
             style={
               {
                 '--stat-color': stat.color,
@@ -172,7 +171,7 @@ export default function Dashboard() {
             <div className="stat-top">
               <div>
                 <div className="stat-label">{stat.label}</div>
-                <div className="stat-value" style={{ color: stat.color }}>
+                <div className="stat-value">
                   <AnimatedNumber value={stat.value} />
                   {stat.suffix && <span style={{ fontSize: 16, opacity: 0.6 }}>{stat.suffix}</span>}
                 </div>
@@ -190,7 +189,7 @@ export default function Dashboard() {
 
       <div className="page-header" style={{ marginBottom: 14 }}>
         <div>
-          <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff' }}>
+          <h2 className="section-title">
             {showHistory ? '历史会话' : '会话列表'}
           </h2>
           <p className="page-subtitle">
@@ -245,7 +244,7 @@ export default function Dashboard() {
                     <td>
                       <span className={`badge ${stateTone(s.state)}`}>
                         <span className="status-dot" />
-                        {s.state}
+                        {stateLabel(s.state)}
                       </span>
                     </td>
                     <td className="cell-mono">{s.clientIp || '—'}</td>

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
-import { Icon, SecurityIcon, KeyIcon } from '../components/Icons';
-import ParticleField from '../components/ParticleField';
+import { Icon } from '../components/Icons';
 
 export default function VerifyTwoFactor() {
   const [searchParams] = useSearchParams();
@@ -33,8 +32,9 @@ export default function VerifyTwoFactor() {
         JSON.stringify({ username: res.data.username, role: res.data.role })
       );
       navigate('/dashboard', { replace: true });
-    } catch (err: any) {
-      setError(err?.response?.data?.error || '验证失败，请检查验证码');
+    } catch (err: unknown) {
+      const data = (err as { response?: { data?: { error?: string } } })?.response?.data;
+      setError(data?.error || '验证失败，请检查验证码');
     } finally {
       setIsPending(false);
     }
@@ -42,46 +42,28 @@ export default function VerifyTwoFactor() {
 
   return (
     <div className="auth-page">
-      <section className="auth-visual">
-        <ParticleField color="167, 139, 250" />
-        <span className="fx-orb one" />
-        <span className="fx-orb two" />
-        <div className="auth-visual-inner">
-          <div className="auth-logo">
-            <span className="brand-mark"><SecurityIcon style={{ color: '#fff' }} /></span>
+      <div className="auth-panel">
+        <div className="auth-card">
+          <div className="auth-brand">
+            <span className="brand-mark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z" />
+                <path d="M3 12l9 4.5 9-4.5" />
+                <path d="M3 16.5 12 21l9-4.5" />
+              </svg>
+            </span>
             <div>
               <div className="brand-name">WinGate</div>
-              <div className="brand-sub">REMOTE WORKSPACE</div>
+              <div className="brand-sub">管理控制台</div>
             </div>
           </div>
-          <h1 className="auth-headline">
-            多一层防护，<br />
-            <em className="text-shimmer">多一份安心</em>
-          </h1>
-          <p className="auth-lead">
-            双因子认证为你的账户增加额外的安全屏障。即使密码泄露，未经授权的访问也会被拦截。
-          </p>
-          <div className="auth-features">
-            <div className="auth-feature">
-              <span className="feature-icon"><KeyIcon /></span>
-              支持 TOTP 认证器与邮箱验证码
-            </div>
-            <div className="auth-feature">
-              <span className="feature-icon"><Icon name="shield" /></span>
-              所有验证请求均加密传输
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <section className="auth-panel">
-        <div className="auth-card">
-          <div className="auth-card-title">双因子认证</div>
-          <div className="auth-card-sub">
+          <h1 className="auth-card-title">双因子验证</h1>
+          <p className="auth-card-sub">
             {method === 'Email'
-              ? '验证码已发送到您的邮箱，请输入邮件中的 6 位验证码完成登录'
-              : '请输入认证器中的 6 位验证码以完成登录'}
-          </div>
+              ? '验证码已发送到您的邮箱，请输入邮件中的 6 位验证码'
+              : '请输入认证器 App 中显示的 6 位验证码'}
+          </p>
 
           <form className="auth-form" onSubmit={handleSubmit}>
             <div className="field">
@@ -103,7 +85,7 @@ export default function VerifyTwoFactor() {
 
             {error && (
               <div className="auth-error" role="alert">
-                <Icon name="alert" size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                <Icon name="alert" size={14} />
                 {error}
               </div>
             )}
@@ -121,7 +103,7 @@ export default function VerifyTwoFactor() {
             </button>
           </form>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

@@ -109,7 +109,7 @@ export default function Security() {
 
       {/* IP 状态查询 */}
       <section className="card card-pad" style={{ marginBottom: 20 }}>
-        <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 9 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 9 }}>
           <SearchIcon style={{ color: 'var(--primary)' }} />
           IP 状态查询
         </h2>
@@ -146,7 +146,7 @@ export default function Security() {
 
       {/* 黑名单列表 */}
       <div className="page-header" style={{ marginBottom: 14 }}>
-        <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff' }}>黑名单（{blacklist?.length ?? 0}）</h2>
+        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)' }}>黑名单（{blacklist?.length ?? 0}）</h2>
       </div>
 
       {isLoading ? (

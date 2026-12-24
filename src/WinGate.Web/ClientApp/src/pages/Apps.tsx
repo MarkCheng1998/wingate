@@ -184,17 +184,15 @@ export default function Apps() {
           )}
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+        <div className="apps-grid">
           {apps.map(app => (
-            <div className="card card-pad" key={app.id} style={{ transition: 'transform 160ms, box-shadow 160ms' }}
-              onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = 'var(--shadow)'; }}
-              onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = ''; }}>
+            <div className="card card-pad app-card" key={app.id}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                 <span className="stat-icon" style={{ flex: '0 0 46px', width: 46, height: 46 }}>
                   <Icon name="box" size={22} />
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 600 }}>{app.displayName}</h3>
+                  <h3 className="app-card-title">{app.displayName}</h3>
                   <p className="cell-mono" style={{ marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {app.executablePath}
                   </p>
@@ -209,7 +207,7 @@ export default function Apps() {
                   </div>
                   <div className="actions" style={{ marginTop: 16, flexWrap: 'wrap' }}>
                     <button
-                      className="btn btn-success btn-sm"
+                      className="btn btn-primary btn-sm"
                       onClick={() => { setLaunchApp(app); setLaunchError(''); }}
                       disabled={!app.isEnabled}
                     >
@@ -249,21 +247,29 @@ export default function Apps() {
             <h3 className="modal-title">启动 {launchApp.displayName}</h3>
             <p className="modal-desc">请输入 RDS 服务器凭据以启动远程应用</p>
             <div className="form-stack">
-              <input
-                className="input"
-                value={launchUsername}
-                onChange={e => setLaunchUsername(e.target.value)}
-                placeholder="RDS 用户名"
-                onKeyDown={e => e.key === 'Enter' && handleLaunch()}
-              />
-              <input
-                className="input"
-                type="password"
-                value={launchPassword}
-                onChange={e => setLaunchPassword(e.target.value)}
-                placeholder="RDS 密码"
-                onKeyDown={e => e.key === 'Enter' && handleLaunch()}
-              />
+              <div className="field">
+                <label className="label" htmlFor="launch-username">RDS 用户名</label>
+                <input
+                  id="launch-username"
+                  className="input"
+                  value={launchUsername}
+                  onChange={e => setLaunchUsername(e.target.value)}
+                  placeholder="请输入 RDS 用户名"
+                  onKeyDown={e => e.key === 'Enter' && handleLaunch()}
+                />
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="launch-password">RDS 密码</label>
+                <input
+                  id="launch-password"
+                  className="input"
+                  type="password"
+                  value={launchPassword}
+                  onChange={e => setLaunchPassword(e.target.value)}
+                  placeholder="请输入 RDS 密码"
+                  onKeyDown={e => e.key === 'Enter' && handleLaunch()}
+                />
+              </div>
               {launchError && <div className="auth-error" role="alert">{launchError}</div>}
             </div>
             <div className="modal-footer">
@@ -271,7 +277,7 @@ export default function Apps() {
                 <CloseIcon />
                 取消
               </button>
-              <button className="btn btn-success" onClick={handleLaunch} disabled={launchMutation.isPending}>
+              <button className="btn btn-primary" onClick={handleLaunch} disabled={launchMutation.isPending}>
                 {launchMutation.isPending ? <span className="spinner" /> : <Icon name="remoteApp" />}
                 启动
               </button>

@@ -25,21 +25,21 @@ interface AuditResponse {
 }
 
 const eventCategories: Record<string, string> = {
-  'User.Login': '🔐 认证',
-  'User.Register': '🔐 认证',
-  'User.RoleChange': '👥 用户',
-  'User.StatusChange': '👥 用户',
-  'User.ConfigChange': '👥 用户',
-  'User.PasswordReset': '👥 用户',
-  'User.Delete': '👥 用户',
-  'App.Create': '📦 应用',
-  'App.Update': '📦 应用',
-  'App.Delete': '📦 应用',
-  'App.Toggle': '📦 应用',
-  'Session.End': '🖥️ 会话',
+  'User.Login': '认证',
+  'User.Register': '认证',
+  'User.RoleChange': '用户',
+  'User.StatusChange': '用户',
+  'User.ConfigChange': '用户',
+  'User.PasswordReset': '用户',
+  'User.Delete': '用户',
+  'App.Create': '应用',
+  'App.Update': '应用',
+  'App.Delete': '应用',
+  'App.Toggle': '应用',
+  'Session.End': '会话',
 };
 
-const categoryFor = (ev: string) => eventCategories[ev] || '📋 其他';
+const categoryFor = (ev: string) => eventCategories[ev] || '其他';
 
 export default function AuditLog() {
   const [page, setPage] = useState(1);

@@ -54,7 +54,7 @@ export default function Servers() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ServerForm>(emptyForm);
-  const [view, setView] = useState<'topology' | 'list'>('topology');
+  const [view, setView] = useState<'topology' | 'list'>('list');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const { message, isError, showMsg } = useToast();
   const { confirm, dialog } = useConfirm();
@@ -132,7 +132,7 @@ export default function Servers() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title"><span className="text-shimmer">服务器管理</span></h1>
+          <h1 className="page-title">服务器管理</h1>
           <p className="page-subtitle">
             {isAdmin ? 'RDS 集群实时态势与节点管理' : 'RDS 集群实时运行状态'}
           </p>
@@ -145,7 +145,7 @@ export default function Servers() {
               role="tab"
               aria-selected={view === 'topology'}
             >
-              <DashboardIcon /> 态势图
+              <DashboardIcon /> 拓扑视图
             </button>
             <button
               className={`view-switch-btn${view === 'list' ? ' active' : ''}`}
@@ -224,7 +224,7 @@ export default function Servers() {
                         {s.status}
                       </span>
                     </td>
-                    <td style={{ color: 'var(--success)', fontWeight: 600 }}>{s.currentSessions}</td>
+                    <td className="cell-strong">{s.currentSessions}</td>
                     <td className="cell-muted">{s.maxSessions}</td>
                     <td>{s.farmName || <span className="cell-muted">未分配</span>}</td>
                     <td className="cell-muted">
@@ -232,7 +232,7 @@ export default function Servers() {
                     </td>
                     <td>
                       <div className="actions" style={{ justifyContent: 'flex-end' }}>
-                        <button className="icon-btn" title="发送心跳" onClick={() => heartbeatMutation.mutate(s.id)}>
+                        <button className="icon-btn" title="发送心跳" aria-label="发送心跳" onClick={() => heartbeatMutation.mutate(s.id)}>
                           <HeartbeatIcon />
                         </button>
                         {isAdmin && (
@@ -374,7 +374,7 @@ function FleetView({
   const metrics = [
     { label: '在线节点', value: `${online}`, suffix: `/${nodes.length}`, sub: `可用率 ${onlinePct}%`, color: 'var(--success)' },
     { label: '活跃会话', value: `${totalSessions}`, suffix: '', sub: `总容量 ${totalCapacity}`, color: 'var(--primary)' },
-    { label: '集群负载', value: `${loadPct}`, suffix: '%', sub: loadPct > 85 ? '接近饱和' : '运行平稳', color: loadPct > 85 ? 'var(--danger)' : 'var(--purple)' },
+    { label: '集群负载', value: `${loadPct}`, suffix: '%', sub: loadPct > 85 ? '接近饱和' : '运行平稳', color: loadPct > 85 ? 'var(--danger)' : 'var(--primary)' },
     { label: '告警节点', value: `${alerts}`, suffix: '', sub: alerts > 0 ? '需要关注' : '全部正常', color: alerts > 0 ? 'var(--warning)' : 'var(--success)' },
   ];
 

@@ -111,7 +111,7 @@ export default function Profile() {
       <div style={{ display: 'grid', gap: 20, maxWidth: 640 }}>
         {/* 账户信息 */}
         <section className="card card-pad">
-          <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff', marginBottom: 18, display: 'flex', alignItems: 'center', gap: 9 }}>
+            <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 18, display: 'flex', alignItems: 'center', gap: 9 }}>
             <ProfileIcon style={{ color: 'var(--primary)' }} />
             账户信息
           </h2>
@@ -131,7 +131,7 @@ export default function Profile() {
 
         {/* 双因子认证 */}
         <section className="card card-pad">
-          <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 9 }}>
+            <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 9 }}>
             <SecurityIcon style={{ color: 'var(--purple)' }} />
             双因子认证
           </h2>
@@ -241,7 +241,7 @@ export default function Profile() {
 
         {/* 修改密码 */}
         <section className="card card-pad">
-          <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff', marginBottom: 18, display: 'flex', alignItems: 'center', gap: 9 }}>
+            <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 18, display: 'flex', alignItems: 'center', gap: 9 }}>
             <LockIcon style={{ color: 'var(--warning)' }} />
             修改密码
           </h2>

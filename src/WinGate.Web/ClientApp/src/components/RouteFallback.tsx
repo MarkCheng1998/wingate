@@ -26,9 +26,9 @@ export default function RouteFallback() {
 export function AuthFallback() {
   return (
     <div className="auth-page">
-      <section className="auth-visual">
-        <div className="auth-visual-inner">
-          <div className="auth-logo">
+      <div className="auth-panel">
+        <div className="auth-card">
+          <div className="auth-brand">
             <span className="brand-mark">
               <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z" />
@@ -38,16 +38,12 @@ export function AuthFallback() {
             </span>
             <div>
               <div className="brand-name">WinGate</div>
-              <div className="brand-sub">REMOTE WORKSPACE</div>
+              <div className="brand-sub">管理控制台</div>
             </div>
           </div>
-        </div>
-      </section>
-      <section className="auth-panel">
-        <div className="auth-card">
           <div className="loading"><span className="spinner" /> 正在加载...</div>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

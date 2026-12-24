@@ -37,7 +37,7 @@ export default function SystemHealth() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title"><span className="text-shimmer">系统健康</span></h1>
+          <h1 className="page-title">系统健康</h1>
           <p className="page-subtitle">Web / Gateway / guacd 跨进程依赖状态 · 每 30 秒刷新</p>
         </div>
         <button className="btn btn-ghost" onClick={() => refetch()} disabled={isFetching}>

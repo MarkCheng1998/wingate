@@ -1,31 +1,17 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../api/auth';
-import {
-  Icon,
-  DesktopIcon,
-  SecurityIcon,
-  ActivityIcon,
-  LockIcon,
-} from '../components/Icons';
-import ParticleField from '../components/ParticleField';
+import { Icon, LockIcon } from '../components/Icons';
 
-function Brand() {
-  return (
-    <div className="auth-logo">
-      <span className="brand-mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z" />
-          <path d="M3 12l9 4.5 9-4.5" />
-          <path d="M3 16.5 12 21l9-4.5" />
-        </svg>
-      </span>
-      <div>
-        <div className="brand-name">WinGate</div>
-        <div className="brand-sub">REMOTE WORKSPACE</div>
-      </div>
-    </div>
-  );
+interface LoginResult {
+  token?: string;
+  expiresAt?: string;
+  username?: string;
+  role?: string;
+  error?: string;
+  message?: string;
+  pendingUserId?: string;
+  method?: string;
 }
 
 export default function Login() {
@@ -40,10 +26,13 @@ export default function Login() {
     setError('');
     setPending(true);
     try {
-      const res = await authApi.login({ username, password } as any);
-      // TwoFactorRequired: 服务端可能返回 200 + error 字段
-      if ('error' in res && res.error === 'TwoFactorRequired') {
-        navigate(`/verify-2fa?userId=${(res as any).pendingUserId}&method=${(res as any).method || 'Totp'}`);
+      const res = (await authApi.login({ username, password })) as unknown as LoginResult;
+      if (res.error === 'TwoFactorRequired' && res.pendingUserId) {
+        navigate(`/verify-2fa?userId=${res.pendingUserId}&method=${res.method || 'Totp'}`);
+        return;
+      }
+      if (!res.token || !res.username || !res.role) {
+        setError(res.message || res.error || '登录失败，请检查用户名和密码');
         return;
       }
       localStorage.setItem('token', res.token);
@@ -52,9 +41,9 @@ export default function Login() {
         JSON.stringify({ username: res.username, role: res.role })
       );
       navigate('/dashboard', { replace: true });
-    } catch (err: any) {
-      const data = err?.response?.data;
-      if (data?.error === 'TwoFactorRequired' && data?.pendingUserId) {
+    } catch (err: unknown) {
+      const data = (err as { response?: { data?: LoginResult } })?.response?.data;
+      if (data?.error === 'TwoFactorRequired' && data.pendingUserId) {
         navigate(`/verify-2fa?userId=${data.pendingUserId}&method=${data.method || 'Totp'}`);
         return;
       }
@@ -66,40 +55,24 @@ export default function Login() {
 
   return (
     <div className="auth-page">
-      <section className="auth-visual">
-        <ParticleField />
-        <span className="fx-orb one" />
-        <span className="fx-orb two" />
-        <div className="auth-visual-inner">
-          <Brand />
-          <h1 className="auth-headline">
-            随时随地，<br />
-            <em className="text-shimmer">安全接入你的工作台</em>
-          </h1>
-          <p className="auth-lead">
-            WinGate 提供企业级的远程桌面与应用发布能力。一个浏览器，即可连接你的 Windows 工作环境，无需复杂配置。
-          </p>
-          <div className="auth-features">
-            <div className="auth-feature">
-              <span className="feature-icon"><DesktopIcon /></span>
-              HTML5 远程桌面，即开即用
-            </div>
-            <div className="auth-feature">
-              <span className="feature-icon"><SecurityIcon /></span>
-              JWT 鉴权与双因子认证保护
-            </div>
-            <div className="auth-feature">
-              <span className="feature-icon"><ActivityIcon /></span>
-              实时会话监控与操作审计
+      <div className="auth-panel">
+        <div className="auth-card">
+          <div className="auth-brand">
+            <span className="brand-mark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z" />
+                <path d="M3 12l9 4.5 9-4.5" />
+                <path d="M3 16.5 12 21l9-4.5" />
+              </svg>
+            </span>
+            <div>
+              <div className="brand-name">WinGate</div>
+              <div className="brand-sub">管理控制台</div>
             </div>
           </div>
-        </div>
-      </section>
 
-      <section className="auth-panel">
-        <div className="auth-card">
-          <div className="auth-card-title">欢迎回来</div>
-          <div className="auth-card-sub">登录你的账户以继续访问控制台</div>
+          <h1 className="auth-card-title">登录</h1>
+          <p className="auth-card-sub">使用管理员分配的账号访问系统</p>
 
           <form className="auth-form" onSubmit={handleSubmit}>
             <div className="field">
@@ -131,7 +104,7 @@ export default function Login() {
 
             {error && (
               <div className="auth-error" role="alert">
-                <Icon name="alert" size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                <Icon name="alert" size={14} />
                 {error}
               </div>
             )}
@@ -142,9 +115,9 @@ export default function Login() {
             </button>
           </form>
 
-          <div className="auth-alt">WinGate · 安全的远程工作空间</div>
+          <div className="auth-alt">登录遇到问题请联系系统管理员</div>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

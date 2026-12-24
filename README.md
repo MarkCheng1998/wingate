@@ -4,6 +4,16 @@
 
 WinGate 是一个 Windows 原生的远程桌面和应用发布解决方案，对标 TSplus / Citrix Virtual Apps。
 
+## 界面预览
+
+| 仪表盘 | 服务器管理 |
+|--------|------------|
+| ![仪表盘](docs/ui-preview/dashboard.png) | ![服务器管理](docs/ui-preview/servers.png) |
+
+| 登录页 | 应用管理 |
+|--------|----------|
+| ![登录页](docs/ui-preview/login.png) | ![应用管理](docs/ui-preview/apps.png) |
+
 ## 功能
 
 - [x] 用户认证 (JWT)

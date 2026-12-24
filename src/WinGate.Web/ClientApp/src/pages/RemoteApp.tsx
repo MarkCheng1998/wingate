@@ -102,7 +102,7 @@ export default function RemoteApp() {
       <div className="page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div className="card card-pad" style={{ textAlign: 'center', maxWidth: 440, width: '100%' }}>
           <div className="empty-icon" style={{ marginBottom: 16 }}><AppsIcon /></div>
-          <h2 style={{ color: '#fff', fontSize: 18, marginBottom: 8 }}>未找到应用连接信息</h2>
+          <h2 style={{ color: 'var(--text-primary)', fontSize: 18, marginBottom: 8 }}>未找到应用连接信息</h2>
           <p className="page-subtitle" style={{ marginBottom: 20 }}>请从应用管理页面启动应用</p>
           <button className="btn btn-primary" onClick={() => navigate('/apps')}>
             <ChevronLeftIcon />
@@ -115,7 +115,7 @@ export default function RemoteApp() {
 
   if (connected) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 64px)', margin: -28, minHeight: 480 }}>
+      <div className="session-view">
         <div className="session-bar">
           <div className="actions">
             <span className="badge badge-success"><span className="status-dot pulse" />已连接</span>
@@ -140,7 +140,7 @@ export default function RemoteApp() {
     <div className="page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 'calc(100vh - 64px)' }}>
       <div className="card" style={{ padding: 36, width: '100%', maxWidth: 420, textAlign: 'center' }}>
         <div className="empty-icon" style={{ marginBottom: 20 }}><AppsIcon /></div>
-        <h2 style={{ color: '#fff', fontSize: 20, marginBottom: 8 }}>{appInfo.displayName}</h2>
+        <h2 style={{ color: 'var(--text-primary)', fontSize: 20, marginBottom: 8 }}>{appInfo.displayName}</h2>
         <p className="page-subtitle" style={{ marginBottom: 20 }}>
           正在启动应用 · 目标服务器 {appInfo.hostname}
         </p>

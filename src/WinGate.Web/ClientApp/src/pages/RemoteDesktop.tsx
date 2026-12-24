@@ -95,7 +95,7 @@ export default function RemoteDesktop() {
 
   if (connected && connInfo) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 64px)', margin: -28, minHeight: 480 }}>
+      <div className="session-view">
         <div className="session-bar">
           <div className="actions">
             <span className="badge badge-success"><span className="status-dot pulse" />已连接</span>
@@ -165,7 +165,7 @@ export default function RemoteDesktop() {
 
           {error && <div className="auth-error" role="alert">{error}</div>}
           {statusText && !error && (
-            <div className="toast" style={{ marginBottom: 0, background: 'var(--info-soft)', color: 'var(--info)', borderColor: 'rgba(99,179,237,0.25)' }}>
+            <div className="toast toast-info">
               <ActivityIcon />
               {statusText}
             </div>
