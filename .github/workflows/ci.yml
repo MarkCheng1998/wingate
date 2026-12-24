@@ -3,6 +3,7 @@ name: WinGate CI/CD
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
     paths-ignore:
       - '**.md'
       - 'docs/**'
