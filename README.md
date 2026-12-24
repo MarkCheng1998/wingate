@@ -128,6 +128,15 @@ wingate/
 | 打印重定向 | Universal Printer |
 | 安全防护 | 暴力破解检测、IP 黑名单 |
 
+## 商用提醒
+
+本项目以 MIT 协议开源，允许个人及商业使用、修改和再分发，但**按“现状”（AS IS）提供，不附带任何明示或默示担保**。在投入生产或商业环境前，请务必：
+
+- **替换所有默认密钥与凭据**：`appsettings.json` / `docker-compose.yml` 中的 `Jwt:Key`、`InternalApiKey`、数据库密码、SMTP 凭据等均为开发示例，不得用于生产。
+- **完成安全加固**：启用 HTTPS、收敛 CORS、限制管理接口与监控端点的访问、审查后端授权边界；当前版本仍存在 `docs/` 评审文档中列出的未闭环项与已知安全风险。
+- **自行确认第三方授权**：Apache Guacamole（Apache-2.0）、ASP.NET Core / React / Vite 等依赖遵循各自许可证；Windows RDS、SQL Server 等商业组件的授权需自行向相应厂商确认。
+- 因使用本项目产生的任何直接或间接损失，作者不承担责任。
+
 ## License
 
-MIT
+本项目采用 MIT 协议，详见 [LICENSE](LICENSE)。
