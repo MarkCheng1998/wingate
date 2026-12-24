@@ -134,6 +134,12 @@ wingate/
 └── README.md
 ```
 
+### 运行测试
+
+```bash
+dotnet test WinGate.sln -c Release
+```
+
 ## 当前限制 / 后续计划
 
 | 项目 | 说明 |

@@ -35,7 +35,7 @@
 | 网关 | ASP.NET Core WebSocket → guacd | net8.0 |
 | 数据 | EF Core + SQLite（默认）/ SQL Server（可选） | 8.0 |
 | 认证 | JWT + BCrypt + TOTP + IP 黑白名单 | — |
-| CI/CD | GitLab CI（.gitlab-ci.yml）+ GitHub Actions | — |
+| CI/CD | GitHub Actions（.github/workflows/ci.yml） | — |
 
 ### 1.2 代码规模（实测）
 
@@ -240,7 +240,7 @@ private bool VerifyEmailCode(Guid userId, string code)
 - **部署产物**：`publish/` 与 tar.gz 目前是手动同步的旧版 dist（历史记录），且当前 Web 编译失败，无法生成新产物。修复 P0 后需重新 publish 并同步。
 - **多实例部署**：`RemoteAppLaunchCache`、`EmailService` OTP、Gateway 的 `activeConnections` 均为进程内内存结构，多实例下会失效，需换分布式缓存/Redis。
 - **真实 RDP 握手**：本次仅做静态分析 + 编译验证，未做 Web(:5000) + Gateway(:5001) + guacd(:4822) 的端到端 RDP 握手，需在具备 Windows RDP 环境的服务器实测。
-- **CI/CD**：Pipeline 仍 pending（Runner 归属问题），详见 `docs/gitlab-cicd-setup.md`。
+- **CI/CD**：已切换为 GitHub Actions，`main` 上构建与测试均通过；原内网 GitLab CI 配置已移除。
 
 ---
 
@@ -271,6 +271,20 @@ private bool VerifyEmailCode(Guid userId, string code)
 - Web / Gateway 编译：均 0 Warning / 0 Error
 - 前端 `tsc -b` + `vite build`：通过（1.06s，16 chunk）
 - 集成测试：测试工厂改为 SQLite 后全部通过（GitHub Actions CI 已验证）
+
+---
+
+## 8. 后续补全（2026-12-24）
+
+| 项 | 状态 |
+|---|---|
+| 应用活跃会话数 | ✅ `AppService` 改为按 Sessions 表统计 Active 会话数 |
+| 会话流量统计 | ✅ Gateway 统计上下行字节并在心跳/关闭回调上报 |
+| Disconnected 状态 | ✅ 隧道关闭置 Disconnected，租约超时回收为 LoggedOff |
+| 死代码 | ✅ 删除 `CreateSessionAsync`、`GetLaunchableAppsAsync` |
+| 会话列表 500 | ✅ 实体循环引用导致 `/api/sessions` 序列化 500，已用 `IgnoreCycles` 修复 |
+| 自动化测试 | ✅ 新增 20 个集成测试（会话/流量/租约/健康/通知/邮件验证码/负载/RemoteApp）；Web 45 + Server 1 全部通过 |
+| 端到端 | ⚠️ 本机为 Windows 10 Pro 且无 Docker/guacd，仅完成 Web/Gateway 进程级冒烟；真实 RDS WMI 与 guacd 链路仍待有环境时验证 |
 
 ---
 

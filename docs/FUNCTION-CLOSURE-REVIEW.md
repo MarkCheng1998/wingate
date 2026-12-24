@@ -43,7 +43,7 @@
 | 19 | 通知中心 | Layout 铃铛 | NotificationsController | 复用审计 | 展开拉取 | 列表 | 空态 | ✅ 闭环 |
 | 20 | 审计日志 | AuditLog.tsx | AuditController | ConnectionLogs | 分页刷新 | 表格 | 过滤 | ✅ 闭环 |
 | 21 | Prometheus 指标 | /metrics | MetricsService | — | — | 文本 | — | ⚠️ 无认证暴露(P2-2) |
-| 22 | CI/CD 发布 | .gitlab-ci.yml | 三 job | 产物 tar.gz |  artifacts | 构建日志 | Runner 待注册 | ⚠️ 测试门禁失效(P2-3) |
+| 22 | CI/CD 发布 | .github/workflows/ci.yml | build-test / frontend / publish / docker | 产物 tar.gz | artifacts | 构建日志 | 测试门禁 | ✅ 闭环 |
 
 ---
 
@@ -96,18 +96,18 @@
 - 修复：加 `RequireAuthorization("Admin")` 或限定内网/监控网段可达。
 
 **P2-3 CI 测试门禁失效**
-- 证据：`.gitlab-ci.yml:61` 执行 `dotnet test`；历史验证记录显示 23/25 集成测试失败，根因是 `TestWebApplicationFactory` 用 InMemory provider 而 `IpSecurityService` 的 `ExecuteDeleteAsync` 无法翻译。
+- 证据：`.github/workflows/ci.yml` 执行 `dotnet test`；历史验证记录显示 23/25 集成测试失败，根因是 `TestWebApplicationFactory` 用 InMemory provider 而 `IpSecurityService` 的 `ExecuteDeleteAsync` 无法翻译（测试工厂已改 SQLite，CI 全绿）。
 - 影响：流水线永远红灯，`publish` job 依赖 `backend:build`，正常合并发布受阻；团队会逐渐忽略红灯。
 - 修复：测试工厂改用 SQLite 内存库（与生产一致），或为 InMemory 提供兼容实现；确保 CI 全绿后再作为门禁。
 
 ---
 
-## 4. 其他观察（非断链，但需关注）
+## 4. 其他观察（2026-12-24 更新）
 
-- `SessionService.CreateSessionAsync`（`:33-46`）与 `RemoteAppService.GetLaunchableAppsAsync`（`:102-109`）全仓无调用点，属死代码，建议删除或接入。
-- `RdsSession.BytesSent/BytesReceived`（`RdsSession.cs:15-16`）无任何写入点，网关未统计流量，字段永远是 0。
-- `FeishuNotificationService` 的告警是 `fire-and-forget`（`_ = SendAlertAsync`），无投递状态记录，告警丢失不可追溯。
-- 会话状态机只有 `Active → LoggedOff`，`Disconnected` 状态（`ServerService.cs:102` 之外）无写入路径，前端 `stateTone` 的黄色分支永远不会命中。
+- ~~死代码~~：`CreateSessionAsync`、`GetLaunchableAppsAsync` 已删除。
+- ~~流量统计~~：`BytesSent/BytesReceived` 已由 Gateway 在心跳/关闭回调中上报累计值；`BytesSent`=服务端→浏览器，`BytesReceived`=浏览器→服务端。
+- `FeishuNotificationService` 的告警仍是 `fire-and-forget`（`_ = SendAlertAsync`），无投递状态记录，告警丢失不可追溯。
+- 会话状态机现已支持 `Active → Disconnected`（隧道关闭回调）与 `Active/Disconnected → LoggedOff`（显式结束/租约超时回收）。
 
 ---
 
