@@ -15,4 +15,9 @@ export const qk = {
   auditEventTypes: ['auditEventTypes'] as const,
   audit: (page: number, eventType: string) =>
     ['audit', { page, eventType }] as const,
+  notifications: ['notifications'] as const,
+  currentUser: ['currentUser'] as const,
+  allSessions: ['sessions', 'all'] as const,
+  sessionHistory: ['sessions', 'history'] as const,
+  health: ['health'] as const,
 } as const;

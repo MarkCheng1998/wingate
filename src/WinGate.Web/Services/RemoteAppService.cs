@@ -51,6 +51,22 @@ public class RemoteAppService
 
         if (server == null) return null;
 
+        // Create session record first so the opaque launch credential can carry
+        // its id. connect-app then binds the gateway connectionId to this row.
+        var session = new RdsSession
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            ServerId = server.Id,
+            PublishedAppId = app.Id,
+            State = "Active",
+            ClientIp = clientIp,
+            ClientHostname = "",
+            LastSeenAt = DateTime.UtcNow
+        };
+        _db.Sessions.Add(session);
+        await _db.SaveChangesAsync();
+
         // Park credentials server-side; the browser only receives an opaque id.
         // The real program/args come from the published app definition, not from
         // browser-controlled location.state.
@@ -64,27 +80,14 @@ public class RemoteAppService
                 ? app.ExecutablePath
                 : app.RemoteAppProgram,
             RemoteAppDir: app.WorkingDirectory ?? "",
-            RemoteAppArgs: app.CommandLine ?? ""
+            RemoteAppArgs: app.CommandLine ?? "",
+            SessionId: session.Id
         ));
 
         var gatewayHost = _config["Gateway:Host"] ?? "localhost";
         var gatewayPort = _config["Gateway:Port"] ?? "5001";
         var wsScheme = (_config["Gateway:Scheme"] ?? "ws").ToLowerInvariant() == "wss" ? "wss" : "ws";
         var wsUrl = $"{wsScheme}://{gatewayHost}:{gatewayPort}/gateway/ws";
-
-        // Create session record
-        var session = new RdsSession
-        {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            ServerId = server.Id,
-            PublishedAppId = app.Id,
-            State = "Active",
-            ClientIp = clientIp,
-            ClientHostname = ""
-        };
-        _db.Sessions.Add(session);
-        await _db.SaveChangesAsync();
 
         // Response intentionally carries NO credentials — only an opaque launchId
         // that connect-app exchanges for the parked credentials server-side.
@@ -95,7 +98,8 @@ public class RemoteAppService
             AppName: app.Name,
             DisplayName: app.DisplayName,
             Hostname: server.Hostname,
-            Port: server.Port
+            Port: server.Port,
+            SessionId: session.Id
         );
     }
 

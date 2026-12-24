@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Guacamole from 'guacamole-common-js';
+import { printJobReceived } from '../components/PrintDialog';
 
 export interface GuacSessionOptions {
   /** 后端返回的 WebSocket 地址（认证凭据由 hook 统一追加） */
@@ -9,6 +10,10 @@ export interface GuacSessionOptions {
    * 后端未升级时可省略，此时回退到 localStorage 中的长期 token。
    */
   ticket?: string;
+  /** 网关隧道 id，用于管理员强制关闭与服务端会话关联 */
+  connectionId?: string;
+  /** 服务端建档的会话 id，用于网关心跳与异常断开回调 */
+  sessionId?: string;
   /** 后端返回的 Guacamole 连接参数，必须传给 client.connect() */
   parameters: Record<string, unknown>;
   onStatus?: (text: string) => void;
@@ -67,7 +72,12 @@ export function useGuacSession() {
       ? { key: 'ticket', value: config.ticket }
       : { key: 'token', value: localStorage.getItem('token') || '' };
     const separator = config.wsUrl.includes('?') ? '&' : '?';
-    const wsUrl = `${config.wsUrl}${separator}${authParam.key}=${encodeURIComponent(authParam.value)}`;
+    const extra = [
+      config.connectionId ? `connectionId=${encodeURIComponent(config.connectionId)}` : '',
+      config.sessionId ? `sessionId=${encodeURIComponent(config.sessionId)}` : '',
+    ].filter(Boolean).join('&');
+    const wsUrl = `${config.wsUrl}${separator}${authParam.key}=${encodeURIComponent(authParam.value)}`
+      + (extra ? `&${extra}` : '');
     const tunnel = new Guacamole.WebSocketTunnel(wsUrl);
     const client = new Guacamole.Client(tunnel);
     clientRef.current = client;
@@ -95,7 +105,10 @@ export function useGuacSession() {
       reader.ondata = (chunk: ArrayBuffer) => chunks.push(chunk);
       reader.onend = () => {
         const blob = new Blob(chunks, { type: mimetype || 'application/pdf' });
-        config.onPrint?.(blob, filename || 'print-output.pdf');
+        const name = filename || 'print-output.pdf';
+        // P1-1：无论页面是否绑定 onPrint，都先记录通知，消除静默下载。
+        printJobReceived(name, URL.createObjectURL(blob));
+        config.onPrint?.(blob, name);
       };
     };
 

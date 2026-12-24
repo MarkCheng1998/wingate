@@ -15,14 +15,16 @@ public class AuthController : ControllerBase
     private readonly FeishuNotificationService _notifier;
     private readonly IpSecurityService _ipSecurity;
     private readonly EmailService _email;
+    private readonly IConfiguration _config;
 
-    public AuthController(AuthService auth, AuditService audit, FeishuNotificationService notifier, IpSecurityService ipSecurity, EmailService email)
+    public AuthController(AuthService auth, AuditService audit, FeishuNotificationService notifier, IpSecurityService ipSecurity, EmailService email, IConfiguration config)
     {
         _auth = auth;
         _audit = audit;
         _notifier = notifier;
         _ipSecurity = ipSecurity;
         _email = email;
+        _config = config;
     }
 
     [HttpPost("login")]
@@ -92,6 +94,10 @@ public class AuthController : ControllerBase
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request)
     {
+        // 默认关闭匿名注册：用户由管理员创建。需要自注册时显式设置 Register:Enabled=true。
+        if (!_config.GetValue<bool>("Register:Enabled"))
+            return NotFound(new { error = "注册未开放" });
+
         try
         {
             var result = await _auth.RegisterAsync(request);
@@ -102,6 +108,22 @@ public class AuthController : ControllerBase
         {
             return BadRequest(new { error = ex.Message });
         }
+    }
+
+    /// <summary>
+    /// 当前登录用户的权威身份信息。前端 UI 角色判定以此为准，
+    /// localStorage 仅用于首屏兜底，不再作为权限依据。
+    /// </summary>
+    [HttpGet("me")]
+    [Authorize]
+    public IActionResult GetCurrentUser()
+    {
+        return Ok(new
+        {
+            id = User.FindFirstValue(ClaimTypes.NameIdentifier),
+            username = User.FindFirstValue(ClaimTypes.Name) ?? "",
+            role = User.FindFirstValue(ClaimTypes.Role) ?? "User"
+        });
     }
 
     [HttpPost("change-password")]
@@ -122,7 +144,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> VerifyTwoFactor([FromBody] VerifyTwoFactorRequest request)
     {
         // Try Email code first
-        if (_email.VerifyCode(request.UserId, request.Code))
+        if (await _email.VerifyCodeAsync(request.UserId, request.Code))
         {
             var emailResult = await _auth.VerifyTwoFactorEmailAsync(request.UserId);
             if (emailResult.Response is not null)
@@ -171,7 +193,7 @@ public class AuthController : ControllerBase
 
         if (request.Method == "Email")
         {
-            if (!_email.VerifyCode(userId, request.Code))
+            if (!await _email.VerifyCodeAsync(userId, request.Code))
                 return BadRequest(new { error = "邮箱验证码错误或已过期" });
 
             var ok = await _auth.SetTwoFactorMethodAsync(userId, "Email");
@@ -196,7 +218,7 @@ public class AuthController : ControllerBase
         bool valid = user.TwoFactorMethod switch
         {
             "Totp" => TotpService.VerifyTotp(user.TotpSecret!, request.Code),
-            "Email" => _email.VerifyCode(userId, request.Code),
+            "Email" => await _email.VerifyCodeAsync(userId, request.Code),
             _ => false
         };
 

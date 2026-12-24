@@ -17,3 +17,4 @@ export const loadUsers = () => import('../pages/Users');
 export const loadAuditLog = () => import('../pages/AuditLog');
 export const loadSecurity = () => import('../pages/Security');
 export const loadFarms = () => import('../pages/Farms');
+export const loadSystemHealth = () => import('../pages/SystemHealth');

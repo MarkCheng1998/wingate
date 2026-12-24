@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import { qk } from '../api/queryKeys';
 import { useToast, apiError } from '../hooks/useToast';
+import { useConfirm } from '../components/ConfirmDialog';
 import { Icon, CheckIcon, CloseIcon, UsersIcon, KeyIcon } from '../components/Icons';
 
 interface User {
@@ -20,7 +21,9 @@ export default function Users() {
   const queryClient = useQueryClient();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
+  const [maxDrafts, setMaxDrafts] = useState<Record<string, number>>({});
   const { message, isError, showMsg } = useToast();
+  const { confirm, dialog } = useConfirm();
 
   const currentUsername = (() => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').username as string | undefined; }
@@ -45,6 +48,13 @@ export default function Users() {
       api.put(`/users/${id}/active`, { isActive }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: qk.users }); showMsg('状态已更新'); },
     onError: (err) => showMsg(apiError(err, '状态更新失败'), true),
+  });
+
+  const setMaxSessions = useMutation({
+    mutationFn: ({ id, maxSessions }: { id: string; maxSessions: number }) =>
+      api.put(`/users/${id}/max-sessions`, { maxSessions }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: qk.users }); showMsg('会话上限已更新'); },
+    onError: (err) => showMsg(apiError(err, '会话上限更新失败'), true),
   });
 
   const resetPassword = useMutation({
@@ -139,7 +149,29 @@ export default function Users() {
                         {u.isActive ? '启用' : '禁用'}
                       </button>
                     </td>
-                    <td>{u.maxSessions}</td>
+                    <td>
+                      <input
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={20}
+                        style={{ width: 70, padding: '5px 8px', fontSize: 12 }}
+                        value={maxDrafts[u.id] ?? u.maxSessions}
+                        disabled={isSelf(u)}
+                        title={isSelf(u) ? '不能修改自己的会话上限' : '失焦后保存，范围 1-20'}
+                        onChange={e => setMaxDrafts(d => ({ ...d, [u.id]: Number(e.target.value) }))}
+                        onBlur={() => {
+                          const value = maxDrafts[u.id];
+                          if (value === undefined || value === u.maxSessions) return;
+                          if (!Number.isInteger(value) || value < 1 || value > 20) {
+                            showMsg('会话上限需为 1-20 的整数', true);
+                            setMaxDrafts(d => { const next = { ...d }; delete next[u.id]; return next; });
+                            return;
+                          }
+                          setMaxSessions.mutate({ id: u.id, maxSessions: value });
+                        }}
+                      />
+                    </td>
                     <td className="cell-muted">
                       {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '从未登录'}
                     </td>
@@ -181,7 +213,12 @@ export default function Users() {
                             {!isSelf(u) && (
                               <button
                                 className="link-btn danger"
-                                onClick={() => { if (confirm(`确定删除用户 ${u.username}?`)) deleteUser.mutate(u.id); }}
+                                onClick={() => confirm({
+                                  title: '删除用户',
+                                  message: `确定删除用户「${u.username}」？其审计记录将保留，但账户无法恢复。`,
+                                  confirmText: '删除',
+                                  danger: true,
+                                }).then(ok => { if (ok) deleteUser.mutate(u.id); })}
                               >
                                 删除
                               </button>
@@ -197,6 +234,7 @@ export default function Users() {
           </div>
         </div>
       )}
+      {dialog}
     </div>
   );
 }

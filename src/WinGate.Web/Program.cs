@@ -43,6 +43,8 @@ builder.Services.AddAuthorization();
 
 // Services
 builder.Services.AddHttpContextAccessor();
+// SessionService 用 IHttpClientFactory 调用 Gateway 内部端点强制关闭隧道。
+builder.Services.AddHttpClient();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddScoped<WinGate.Server.RdsManager>();
@@ -54,6 +56,8 @@ builder.Services.AddScoped<IpSecurityService>();
 builder.Services.AddScoped<FarmService>();
 builder.Services.AddSingleton<LoadBalancerService>();
 builder.Services.AddScoped<RemoteAppService>();
+// OTP 已改为数据库存储（EmailVerificationCodes），发码与校验可跨实例；
+// 因此恢复 Scoped 生命周期，与 AppDbContext 保持一致。
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddSingleton<IConnectionTicketService, ConnectionTicketService>();
 builder.Services.AddSingleton<IRemoteAppLaunchCache, RemoteAppLaunchCache>();
@@ -61,6 +65,7 @@ builder.Services.AddSingleton<IRemoteAppLaunchCache, RemoteAppLaunchCache>();
 // Background services
 builder.Services.AddHostedService<ServerHeartbeatMonitor>();
 builder.Services.AddHostedService<IpBlacklistCleanupService>();
+builder.Services.AddHostedService<SessionLeaseMonitor>();
 
 // Notification service (Feishu webhook)
 builder.Services.AddHttpClient<FeishuNotificationService>();
@@ -154,19 +159,25 @@ if (httpsConfigured)
     app.UseHttpsRedirection();
 }
 
-app.UseSwagger();
-app.UseSwaggerUI();
+// Swagger 仅开发环境暴露，避免生产环境枚举全部 API 端点、放大攻击面。
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 app.UseCors("AllowFrontend");
 app.UseMiddleware<WinGate.Web.Middleware.IpBlockMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 
 // ── Prometheus Metrics ──
+// 内部规模数据（用户/会话/应用数、进程资源）只允许管理员读取。
+// 如需 Prometheus 抓取，请为监控账号单独分配 Admin 角色或改用带 token 的监控网关。
 app.MapGet("/metrics", async (MetricsService metrics) =>
 {
     var text = await metrics.GetMetricsAsync();
     return Results.Text(text, "text/plain", Encoding.UTF8);
-});
+}).RequireAuthorization(policy => policy.RequireRole("Admin"));
 
 app.MapControllers();
 

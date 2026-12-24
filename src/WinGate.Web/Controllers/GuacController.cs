@@ -1,6 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using WinGate.Shared.Models;
+using WinGate.Web.Data;
 using WinGate.Web.Services;
 
 namespace WinGate.Web.Controllers;
@@ -13,15 +16,21 @@ public class GuacController : ControllerBase
     private readonly IConfiguration _config;
     private readonly IConnectionTicketService _tickets;
     private readonly IRemoteAppLaunchCache _launchCache;
+    private readonly SessionService _sessions;
+    private readonly AppDbContext _db;
 
     public GuacController(
         IConfiguration config,
         IConnectionTicketService tickets,
-        IRemoteAppLaunchCache launchCache)
+        IRemoteAppLaunchCache launchCache,
+        SessionService sessions,
+        AppDbContext db)
     {
         _config = config;
         _tickets = tickets;
         _launchCache = launchCache;
+        _sessions = sessions;
+        _db = db;
     }
 
     private string GatewayWsUrl
@@ -43,24 +52,55 @@ public class GuacController : ControllerBase
     /// Returns the WebSocket URL plus a short-lived ticket for the handshake.
     /// </summary>
     [HttpPost("connect")]
-    public IActionResult CreateConnection([FromBody] GuacConnectionRequest request)
+    public async Task<IActionResult> CreateConnection([FromBody] GuacConnectionRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Hostname))
-            return BadRequest(new { error = "hostname is required" });
+        // 服务端资源授权：连接目标必须命中已注册服务器，不接受浏览器任意 hostname。
+        // 旧客户端可继续传 hostname/ip 作为查询键，但同样必须解析到库内在线节点。
+        RdsServer? server = null;
+        if (request.ServerId.HasValue)
+        {
+            server = await _db.Servers.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == request.ServerId.Value);
+        }
+        else if (!string.IsNullOrWhiteSpace(request.Hostname))
+        {
+            var target = request.Hostname.Trim();
+            server = await _db.Servers.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Hostname == target || s.IpAddress == target);
+        }
+
+        if (server is null)
+            return BadRequest(new { error = "目标服务器不存在，请从服务器列表中选择" });
+        if (!string.Equals(server.Status, "Online", StringComparison.OrdinalIgnoreCase))
+            return StatusCode(403, new { error = "目标服务器当前不可用" });
 
         var connectionId = Guid.NewGuid().ToString("N");
         var ticket = _tickets.Issue(CurrentUserId, CurrentMaxSessions);
 
+        // 桌面连接建档：让仪表盘会话列表 / 结束会话 / 会话指标能看到真实连接。
+        // 建档失败不阻断连接本身（监控是旁路能力），仅记录 sessionId 供前端断开时回写状态。
+        Guid? sessionId = null;
+        if (Guid.TryParse(CurrentUserId, out var userGuid))
+        {
+            var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var session = await _sessions.CreateDesktopSessionAsync(
+                userGuid, server.Id, server.Hostname, clientIp,
+                request.EnablePrinting ?? false, request.PrinterName, connectionId);
+            sessionId = session?.Id;
+        }
+
         return Ok(new
         {
             connectionId,
+            sessionId,
             wsUrl = GatewayWsUrl,
             ticket,
             protocol = "rdp",
             parameters = new
             {
-                hostname = request.Hostname,
-                port = request.Port,
+                // 目标地址由服务端下发，浏览器无法改写连接目标
+                hostname = server.Hostname,
+                port = server.Port,
                 username = request.Username ?? "",
                 password = request.Password ?? "",
                 width = request.Width ?? 1280,
@@ -81,7 +121,7 @@ public class GuacController : ControllerBase
     /// RemoteAppConnectionResponse (via the launch flow), never from browser state.
     /// </summary>
     [HttpPost("connect-app")]
-    public IActionResult CreateAppConnection([FromBody] GuacAppConnectionRequest request)
+    public async Task<IActionResult> CreateAppConnection([FromBody] GuacAppConnectionRequest request)
     {
         string hostname;
         int port;
@@ -90,6 +130,7 @@ public class GuacController : ControllerBase
         string program;
         string dir;
         string args;
+        Guid? sessionId = null;
 
         if (!string.IsNullOrWhiteSpace(request.LaunchId))
         {
@@ -106,6 +147,7 @@ public class GuacController : ControllerBase
             program = creds.RemoteAppProgram;
             dir = creds.RemoteAppDir;
             args = creds.RemoteAppArgs;
+            sessionId = creds.SessionId;
         }
         else
         {
@@ -127,9 +169,22 @@ public class GuacController : ControllerBase
         var connectionId = Guid.NewGuid().ToString("N");
         var ticket = _tickets.Issue(CurrentUserId, CurrentMaxSessions);
 
+        // 把网关连接 id 绑定到 launch 时建档的会话，管理员结束会话时可强制关闭隧道。
+        if (sessionId.HasValue)
+        {
+            var session = await _db.Sessions.FirstOrDefaultAsync(s => s.Id == sessionId.Value);
+            if (session != null)
+            {
+                session.ConnectionId = connectionId;
+                session.LastSeenAt = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+        }
+
         return Ok(new
         {
             connectionId,
+            sessionId,
             wsUrl = GatewayWsUrl,
             ticket,
             protocol = "rdp",
@@ -161,8 +216,10 @@ public class GuacController : ControllerBase
 }
 
 public record GuacConnectionRequest(
-    string Hostname,
-    int Port = 3389,
+    Guid? ServerId = null,
+    // 旧客户端传 hostname/ip 仅作为查询键，仍须解析到库内在线服务器
+    string? Hostname = null,
+    int? Port = null,
     string? Username = null,
     string? Password = null,
     int? Width = null,

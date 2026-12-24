@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WinGate.Web.DTOs;
@@ -19,6 +20,9 @@ public class UsersController : ControllerBase
         _audit = audit;
     }
 
+    private Guid CurrentUserId => Guid.Parse(
+        User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
@@ -37,6 +41,10 @@ public class UsersController : ControllerBase
     [HttpPut("{id:guid}/role")]
     public async Task<IActionResult> SetRole(Guid id, [FromBody] UpdateUserRoleRequest req)
     {
+        // 防止管理员把自己降级为普通用户，导致系统再无管理员可恢复（死锁）。
+        if (id == CurrentUserId && req.Role != "Admin")
+            return BadRequest(new { error = "不能降低自己的管理员角色" });
+
         var ok = await _users.SetRoleAsync(id, req.Role);
         if (!ok) return BadRequest(new { error = "Invalid user or role" });
         await _audit.LogAsync("User.RoleChange", $"User {id} role changed to '{req.Role}'");
@@ -46,6 +54,10 @@ public class UsersController : ControllerBase
     [HttpPut("{id:guid}/active")]
     public async Task<IActionResult> SetActive(Guid id, [FromBody] UpdateUserActiveRequest req)
     {
+        // 防止管理员把自己禁用，导致自己被锁在系统外。
+        if (id == CurrentUserId && !req.IsActive)
+            return BadRequest(new { error = "不能禁用自己的账户" });
+
         var ok = await _users.SetActiveAsync(id, req.IsActive);
         if (!ok) return NotFound();
         await _audit.LogAsync("User.StatusChange", $"User {id} active={(req.IsActive ? "enabled" : "disabled")}");
@@ -73,6 +85,10 @@ public class UsersController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
+        // 防止管理员删除自己，造成数据不一致与审计链断裂。
+        if (id == CurrentUserId)
+            return BadRequest(new { error = "不能删除自己的账户" });
+
         var ok = await _users.DeleteAsync(id);
         if (!ok) return BadRequest(new { error = "Cannot delete — user has active sessions" });
         await _audit.LogAsync("User.Delete", $"User {id} deleted");

@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<IpBlacklist> IpBlacklists => Set<IpBlacklist>();
     public DbSet<IpLoginAttempt> IpLoginAttempts => Set<IpLoginAttempt>();
     public DbSet<ServerFarm> ServerFarms => Set<ServerFarm>();
+    public DbSet<EmailVerificationCode> EmailVerificationCodes => Set<EmailVerificationCode>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

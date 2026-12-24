@@ -37,13 +37,31 @@ public class SessionsController : ControllerBase
         return Ok(sessions);
     }
 
+    /// <summary>P0-2：管理员历史会话（已结束），与普通用户活跃列表分离。</summary>
+    [HttpGet("history")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetHistory([FromQuery] int take = 200)
+    {
+        return Ok(await _sessions.GetSessionHistoryAsync(take));
+    }
+
     [HttpDelete("{sessionId}")]
     public async Task<IActionResult> EndSession(Guid sessionId)
     {
-        var result = await _sessions.EndSessionAsync(sessionId);
-        if (!result) return NotFound();
+        // 归属校验下沉到 Service：普通用户只能结束自己的会话，管理员可结束任意会话。
+        var isAdmin = User.IsInRole("Admin");
+        var result = await _sessions.EndSessionAsync(sessionId, UserId, isAdmin);
+        if (!result.Found) return NotFound(new { error = result.Message });
 
-        await _audit.LogAsync("Session.End", $"Session {sessionId} ended by user");
-        return Ok(new { message = "Session ended" });
+        await _audit.LogAsync(
+            "Session.End",
+            $"Session {sessionId} ended by user {UserId} (admin={isAdmin}); " +
+            $"wmi={result.WmiLogoffSucceeded}, gateway={result.GatewayCloseRequested}");
+        return Ok(new
+        {
+            message = result.Message,
+            wmiLogoffSucceeded = result.WmiLogoffSucceeded,
+            gatewayCloseRequested = result.GatewayCloseRequested
+        });
     }
 }

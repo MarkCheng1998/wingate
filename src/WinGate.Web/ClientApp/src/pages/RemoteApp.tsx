@@ -3,11 +3,14 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../api/client';
 import { AppsIcon, CloseIcon, ChevronLeftIcon } from '../components/Icons';
 import { useGuacSession } from '../hooks/useGuacSession';
+import { PrintNotificationCenter } from '../components/PrintDialog';
 
 interface AppConnInfo {
   /** 不透明的启动凭据 id：connect-app 用它换回服务端暂存的凭据 */
   launchId: string;
   connectionId: string;
+  /** 服务端建档的会话 id，断开时回写结束状态 */
+  sessionId?: string;
   wsUrl: string;
   appName: string;
   displayName: string;
@@ -37,6 +40,8 @@ export default function RemoteApp() {
         const res = await api.post<{
           wsUrl: string;
           ticket?: string;
+          connectionId: string;
+          sessionId?: string;
           parameters: Record<string, unknown>;
         }>('/guac/connect-app', {
           launchId,
@@ -49,10 +54,15 @@ export default function RemoteApp() {
         start({
           wsUrl: res.data.wsUrl,
           ticket: res.data.ticket,
+          connectionId: res.data.connectionId,
+          sessionId: res.data.sessionId ?? appInfo.sessionId,
           parameters: res.data.parameters,
           onStatus: setStatusText,
           onError: message => { setError(message); setConnected(false); },
-          onDisconnected: () => setConnected(false),
+          onDisconnected: () => {
+            if (appInfo.sessionId) api.delete(`/sessions/${appInfo.sessionId}`).catch(() => undefined);
+            setConnected(false);
+          },
         });
       } catch (err: any) {
         if (!cancelled) setError(err?.response?.data?.error || '连接失败');
@@ -64,6 +74,9 @@ export default function RemoteApp() {
   }, [appInfo, start]);
 
   const handleDisconnect = () => {
+    if (appInfo?.sessionId) {
+      api.delete(`/sessions/${appInfo.sessionId}`).catch(() => undefined);
+    }
     stop();
     navigate('/apps');
   };
@@ -102,6 +115,7 @@ export default function RemoteApp() {
           </div>
         </div>
         <div ref={displayRef} className="session-stage" />
+        <PrintNotificationCenter />
       </div>
     );
   }

@@ -26,7 +26,10 @@ public sealed record RemoteAppCredentials(
     string Password,
     string RemoteAppProgram,
     string RemoteAppDir,
-    string RemoteAppArgs
+    string RemoteAppArgs,
+    // 建档会话 id：connect-app 时用于把网关 connectionId 回写到会话，
+    // 使管理员结束会话与网关异常断开都能命中同一条记录。
+    Guid? SessionId = null
 );
 
 public sealed class RemoteAppLaunchCache : IRemoteAppLaunchCache, IDisposable

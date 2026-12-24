@@ -1,7 +1,11 @@
 import { useState, useEffect, Suspense } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import RouteFallback from './RouteFallback';
 import { prefetchRoute } from '../routes/prefetch';
+import { api } from '../api/client';
+import { qk } from '../api/queryKeys';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import {
   Icon,
   type IconName,
@@ -17,6 +21,29 @@ interface NavItem {
   icon: IconName;
 }
 
+interface NotificationItem {
+  id: string;
+  event: string;
+  details: string;
+  isSuccessful: boolean;
+  timestamp: string;
+}
+
+const notificationLabel: Record<string, string> = {
+  'User.Login': '登录成功',
+  'User.2FaVerify': '双因子验证',
+  'User.PasswordChange': '密码已修改',
+  'User.RoleChange': '角色变更',
+  'Session.End': '会话已结束',
+};
+
+const formatNotificationTime = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  });
+};
+
 const userNavItems: NavItem[] = [
   { to: '/dashboard', label: '仪表盘', icon: 'dashboard' },
   { to: '/remote', label: '远程桌面', icon: 'desktop' },
@@ -31,6 +58,7 @@ const adminNavItems: NavItem[] = [
   { to: '/audit', label: '审计日志', icon: 'audit' },
   { to: '/farms', label: '服务器农场', icon: 'farms' },
   { to: '/security', label: '安全防护', icon: 'security' },
+  { to: '/health', label: '系统健康', icon: 'activity' },
 ];
 
 const pageTitles: Record<string, string> = {
@@ -44,15 +72,8 @@ const pageTitles: Record<string, string> = {
   '/audit': '审计日志',
   '/farms': '服务器农场',
   '/security': '安全防护',
+  '/health': '系统健康',
 };
-
-function readUser(): { username?: string; role?: string } {
-  try {
-    return JSON.parse(localStorage.getItem('user') || '{}');
-  } catch {
-    return {};
-  }
-}
 
 function Brand() {
   return (
@@ -104,10 +125,19 @@ function NavSection({
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const user = readUser();
-  const isAdmin = user.role === 'Admin';
+  const queryClient = useQueryClient();
+  const { user, isAdmin } = useCurrentUser();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+
+  // 最近活动通知：打开面板时才拉取，减少首屏请求
+  const { data: notifications, isLoading: notificationsLoading } = useQuery({
+    queryKey: qk.notifications,
+    queryFn: () => api.get<{ items: NotificationItem[] }>('/notifications', { params: { count: 5 } })
+      .then(r => r.data.items),
+    enabled: showNotifications,
+    staleTime: 30_000,
+  });
 
   // 路由变化时自动关闭移动端侧栏与通知面板
   useEffect(() => {
@@ -118,6 +148,7 @@ export default function Layout() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    queryClient.clear();
     navigate('/login', { replace: true });
   };
 
@@ -190,11 +221,32 @@ export default function Layout() {
               </button>
               {showNotifications && (
                 <div className="notification-popover" role="region" aria-label="通知列表">
-                  <div className="notification-title">通知</div>
-                  <div className="notification-empty">
-                    暂无新通知
-                    <span>系统事件将显示在这里</span>
-                  </div>
+                  <div className="notification-title">最近活动</div>
+                  {notificationsLoading && (
+                    <div className="notification-empty"><span className="spinner" />加载中...</div>
+                  )}
+                  {!notificationsLoading && (!notifications || notifications.length === 0) && (
+                    <div className="notification-empty">
+                      暂无新通知
+                      <span>登录、会话等事件将显示在这里</span>
+                    </div>
+                  )}
+                  {!notificationsLoading && notifications && notifications.length > 0 && (
+                    <div className="notification-list">
+                      {notifications.map(n => (
+                        <div className="notification-item" key={n.id}>
+                          <span className={`notification-dot ${n.isSuccessful ? 'ok' : 'fail'}`} />
+                          <div className="notification-body">
+                            <div className="notification-event">
+                              {notificationLabel[n.event] ?? n.event}
+                            </div>
+                            <div className="notification-detail">{n.details}</div>
+                            <div className="notification-time">{formatNotificationTime(n.timestamp)}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

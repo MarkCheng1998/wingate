@@ -1,7 +1,7 @@
 import {
   loadDashboard, loadServers, loadApps, loadProfile,
   loadRemoteDesktop, loadRemoteApp,
-  loadUsers, loadAuditLog, loadSecurity, loadFarms,
+  loadUsers, loadAuditLog, loadSecurity, loadFarms, loadSystemHealth,
 } from './loaders';
 
 const routeLoaders: Record<string, () => Promise<unknown>> = {
@@ -15,6 +15,7 @@ const routeLoaders: Record<string, () => Promise<unknown>> = {
   '/audit': loadAuditLog,
   '/security': loadSecurity,
   '/farms': loadFarms,
+  '/health': loadSystemHealth,
 };
 
 const done = new Set<string>();

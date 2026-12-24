@@ -1,19 +1,40 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { qk } from '../api/queryKeys';
 import { DesktopIcon, PrinterIcon, ChevronLeftIcon, CloseIcon, ActivityIcon } from '../components/Icons';
 import { useGuacSession, downloadPrintJob } from '../hooks/useGuacSession';
+import { PrintNotificationCenter } from '../components/PrintDialog';
 
 interface ConnInfo {
   connectionId: string;
+  sessionId?: string;
   wsUrl: string;
   ticket?: string;
   protocol: string;
   parameters: Record<string, unknown>;
 }
 
+interface ServerOption {
+  id: string;
+  hostname: string;
+  ipAddress: string;
+  port: number;
+  status: string;
+}
+
 export default function RemoteDesktop() {
-  const [hostname, setHostname] = useState('');
+  // 目标服务器必须来自服务端列表：连接地址由后端按 serverId 下发，
+  // 浏览器无法再指定任意 RDP 主机。
+  const [selectedServerId, setSelectedServerId] = useState('');
+  const { data: servers, isLoading: serversLoading } = useQuery({
+    queryKey: qk.servers,
+    queryFn: () => api.get<ServerOption[]>('/servers').then(r => r.data),
+    staleTime: 15_000,
+  });
+  const availableServers = (servers ?? []).filter(s => s.status === 'Online');
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [connected, setConnected] = useState(false);
@@ -25,9 +46,16 @@ export default function RemoteDesktop() {
 
   const { displayRef, start, stop, clientRef } = useGuacSession();
 
+  // 断开时回写会话状态，避免仪表盘会话列表永远停留在 Active。
+  // 归属校验由后端负责，失败静默忽略（断连不应阻塞用户）。
+  const endServerSession = (info: ConnInfo | null) => {
+    if (!info?.sessionId) return;
+    api.delete(`/sessions/${info.sessionId}`).catch(() => undefined);
+  };
+
   const handleConnect = async () => {
-    if (!hostname.trim()) {
-      setError('请输入主机地址');
+    if (!selectedServerId) {
+      setError('请选择目标服务器');
       return;
     }
     setError('');
@@ -35,7 +63,7 @@ export default function RemoteDesktop() {
     setStatusText('正在建立连接...');
     try {
       const res = await api.post<ConnInfo>('/guac/connect', {
-        hostname: hostname.trim(), username, password, port: 3389, width: 1280, height: 720,
+        serverId: selectedServerId, username, password, width: 1280, height: 720,
       });
 
       setConnInfo(res.data);
@@ -43,20 +71,23 @@ export default function RemoteDesktop() {
       start({
         wsUrl: res.data.wsUrl,
         ticket: res.data.ticket,
+        connectionId: res.data.connectionId,
+        sessionId: res.data.sessionId,
         parameters: res.data.parameters,
         onStatus: setStatusText,
         onError: message => { setError(message); setConnected(false); },
-        onDisconnected: () => setConnected(false),
+        onDisconnected: () => { endServerSession(res.data); setConnected(false); },
         onPrint: downloadPrintJob,
       });
     } catch (err: any) {
-      setError(err?.response?.data?.error || '连接失败，请检查服务器地址和凭据');
+      setError(err?.response?.data?.error || '连接失败，请检查凭据或服务器状态');
     } finally {
       setPending(false);
     }
   };
 
   const handleDisconnect = () => {
+    endServerSession(connInfo);
     stop();
     setConnected(false);
     setConnInfo(null);
@@ -87,6 +118,7 @@ export default function RemoteDesktop() {
           </div>
         </div>
         <div ref={displayRef} className="session-stage" />
+        <PrintNotificationCenter />
       </div>
     );
   }
@@ -96,14 +128,28 @@ export default function RemoteDesktop() {
       <div className="card" style={{ padding: 32, width: '100%', maxWidth: 440 }}>
         <div className="empty-icon" style={{ marginBottom: 20, width: 52, height: 52 }}><DesktopIcon /></div>
         <h1 className="auth-card-title" style={{ fontSize: 22 }}>远程桌面连接</h1>
-        <p className="auth-card-sub">输入目标主机与凭据以建立 RDP 会话</p>
+        <p className="auth-card-sub">从已发布服务器中选择目标，输入凭据建立 RDP 会话</p>
 
         <div className="form-stack">
           <div className="field">
-            <label className="label">主机地址（IP 或域名）</label>
-            <input className="input" type="text" value={hostname}
-              onChange={e => setHostname(e.target.value)} placeholder="例如: 192.168.1.100" />
+            <label className="label">目标服务器</label>
+            <select
+              className="input"
+              value={selectedServerId}
+              onChange={e => setSelectedServerId(e.target.value)}
+              disabled={serversLoading}
+            >
+              <option value="">{serversLoading ? '加载中...' : '请选择服务器'}</option>
+              {availableServers.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.hostname}（{s.ipAddress}:{s.port}）
+                </option>
+              ))}
+            </select>
           </div>
+          {!serversLoading && availableServers.length === 0 && (
+            <div className="auth-error" role="alert">暂无在线服务器，请联系管理员</div>
+          )}
           <div className="form-grid">
             <div className="field">
               <label className="label">用户名</label>
@@ -125,7 +171,7 @@ export default function RemoteDesktop() {
             </div>
           )}
 
-          <button className="btn btn-primary" style={{ width: '100%' }} onClick={handleConnect} disabled={pending}>
+          <button className="btn btn-primary" style={{ width: '100%' }} onClick={handleConnect} disabled={pending || !selectedServerId}>
             {pending ? <span className="spinner" /> : <DesktopIcon />}
             {pending ? '连接中...' : '连接远程桌面'}
           </button>

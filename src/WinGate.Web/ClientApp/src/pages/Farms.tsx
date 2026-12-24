@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import { qk } from '../api/queryKeys';
 import { useToast, apiError } from '../hooks/useToast';
+import { useConfirm } from '../components/ConfirmDialog';
 import { Icon, PlusIcon, FarmsIcon, CloseIcon, CheckIcon, EditIcon, TrashIcon } from '../components/Icons';
 
 interface Farm {
@@ -43,6 +44,7 @@ export default function Farms() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FarmForm>(emptyForm);
   const { message, isError, showMsg } = useToast();
+  const { confirm, dialog } = useConfirm();
   const [assignServerId, setAssignServerId] = useState<string | null>(null);
   const [selectedFarmId, setSelectedFarmId] = useState('');
 
@@ -196,7 +198,12 @@ export default function Farms() {
                           编辑
                         </button>
                         <button className="link-btn danger"
-                          onClick={() => { if (confirm(`确定删除农场 ${f.name}?`)) deleteMutation.mutate(f.id); }}>
+                          onClick={() => confirm({
+                            title: '删除农场',
+                            message: `确定删除农场「${f.name}」？此操作不可撤销。`,
+                            confirmText: '删除',
+                            danger: true,
+                          }).then(ok => { if (ok) deleteMutation.mutate(f.id); })}>
                           <TrashIcon style={{ width: 13, height: 13, verticalAlign: '-2px', marginRight: 3 }} />
                           删除
                         </button>
@@ -307,6 +314,7 @@ export default function Farms() {
           </div>
         </div>
       )}
+      {dialog}
     </div>
   );
 }

@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { qk } from '../api/queryKeys';
 import { useToast, apiError } from '../hooks/useToast';
+import { useConfirm } from '../components/ConfirmDialog';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import {
   Icon, PlusIcon, CheckIcon, CloseIcon, AppsIcon,
 } from '../components/Icons';
@@ -35,10 +37,12 @@ const emptyForm: AppForm = {
 export default function Apps() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { isAdmin } = useCurrentUser();
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<AppForm>(emptyForm);
   const { message, isError, showMsg } = useToast();
+  const { confirm, dialog } = useConfirm();
   const [launchApp, setLaunchApp] = useState<PublishedApp | null>(null);
   const [launchUsername, setLaunchUsername] = useState('');
   const [launchPassword, setLaunchPassword] = useState('');
@@ -144,12 +148,16 @@ export default function Apps() {
       <div className="page-header">
         <div>
           <h1 className="page-title">应用管理</h1>
-          <p className="page-subtitle">管理已发布的远程应用</p>
+          <p className="page-subtitle">
+            {isAdmin ? '管理已发布的远程应用' : '选择应用启动远程会话'}
+          </p>
         </div>
-        <button className="btn btn-primary" onClick={openCreate}>
-          <PlusIcon />
-          发布应用
-        </button>
+        {isAdmin && (
+          <button className="btn btn-primary" onClick={openCreate}>
+            <PlusIcon />
+            发布应用
+          </button>
+        )}
       </div>
 
       {message && (
@@ -165,11 +173,15 @@ export default function Apps() {
         <div className="card empty-state">
           <div className="empty-icon"><AppsIcon /></div>
           <div className="empty-title">暂无已发布应用</div>
-          <div className="empty-desc">发布应用程序，让用户无需完整桌面即可使用特定软件</div>
-          <button className="btn btn-primary" style={{ marginTop: 20 }} onClick={openCreate}>
-            <PlusIcon />
-            发布应用
-          </button>
+          <div className="empty-desc">
+            {isAdmin ? '发布应用程序，让用户无需完整桌面即可使用特定软件' : '管理员尚未发布应用，请稍后再试'}
+          </div>
+          {isAdmin && (
+            <button className="btn btn-primary" style={{ marginTop: 20 }} onClick={openCreate}>
+              <PlusIcon />
+              发布应用
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
@@ -203,16 +215,25 @@ export default function Apps() {
                     >
                       启动
                     </button>
-                    <button className="link-btn warning" onClick={() => toggleMutation.mutate(app.id)}>
-                      {app.isEnabled ? '禁用' : '启用'}
-                    </button>
-                    <button className="link-btn" onClick={() => openEdit(app)}>编辑</button>
-                    <button
-                      className="link-btn danger"
-                      onClick={() => { if (confirm(`确定删除应用 ${app.displayName}?`)) deleteMutation.mutate(app.id); }}
-                    >
-                      删除
-                    </button>
+                    {isAdmin && (
+                      <>
+                        <button className="link-btn warning" onClick={() => toggleMutation.mutate(app.id)}>
+                          {app.isEnabled ? '禁用' : '启用'}
+                        </button>
+                        <button className="link-btn" onClick={() => openEdit(app)}>编辑</button>
+                        <button
+                          className="link-btn danger"
+                          onClick={() => confirm({
+                            title: '删除应用',
+                            message: `确定删除应用「${app.displayName}」？此操作不可撤销。`,
+                            confirmText: '删除',
+                            danger: true,
+                          }).then(ok => { if (ok) deleteMutation.mutate(app.id); })}
+                        >
+                          删除
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -259,8 +280,8 @@ export default function Apps() {
         </div>
       )}
 
-      {/* 发布/编辑弹窗 */}
-      {showModal && (
+      {/* 发布/编辑弹窗：仅管理员可触达 */}
+      {isAdmin && showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
           <div className="modal modal-lg" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
             <h3 className="modal-title">{editingId ? '编辑应用' : '发布应用'}</h3>
@@ -313,6 +334,7 @@ export default function Apps() {
           </div>
         </div>
       )}
+      {dialog}
     </div>
   );
 }

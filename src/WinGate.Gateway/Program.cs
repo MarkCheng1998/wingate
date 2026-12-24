@@ -50,8 +50,19 @@ var legacyTokenParams = new TokenValidationParameters
 var guacdHost = builder.Configuration["Guacd:Host"] ?? "localhost";
 var guacdPort = int.Parse(builder.Configuration["Guacd:Port"] ?? "4822");
 
-// ── In-memory connection tracker ──
+// ── Internal service channel ──
+// Web → Gateway: force-close a tunnel by connectionId.
+// Gateway → Web: session heartbeat + terminal close callback.
+var internalApiKey = builder.Configuration["Internal:ApiKey"] ?? string.Empty;
+var webBaseUrl = builder.Configuration["Web:BaseUrl"] ?? "http://localhost:5000";
+using var internalHttpClient = new HttpClient();
+
+// ── In-memory trackers ──
 var activeConnections = new ConcurrentDictionary<string, int>();
+var tunnels = new ConcurrentDictionary<string, GatewayTunnelHandle>(StringComparer.OrdinalIgnoreCase);
+
+// P2-1: single-use gateway tickets. jti is consumed on first WS handshake.
+var consumedTickets = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 
 builder.Services.AddLogging();
 
@@ -70,8 +81,26 @@ app.MapGet("/health", () => Results.Ok(new
     service = "WinGate Gateway",
     timestamp = DateTime.UtcNow,
     activeConnections = activeConnections.Count,
-    totalConnections = activeConnections.Values.Sum()
+    totalConnections = activeConnections.Values.Sum(),
+    trackedTunnels = tunnels.Count
 }));
+
+// ── Web API → Gateway: force close a live tunnel ──
+app.MapPost("/internal/close/{connectionId}", (HttpContext context, string connectionId) =>
+{
+    if (string.IsNullOrWhiteSpace(internalApiKey) ||
+        !string.Equals(context.Request.Headers["X-Internal-ApiKey"].ToString(), internalApiKey, StringComparison.Ordinal))
+    {
+        return Results.Unauthorized();
+    }
+
+    if (!tunnels.TryGetValue(connectionId, out var handle))
+        return Results.NotFound(new { error = "tunnel not found or already closed" });
+
+    handle.Cancellation.Cancel();
+    app.Logger.LogInformation("Force-closed tunnel {ConnectionId}", connectionId);
+    return Results.Ok(new { closed = true });
+});
 
 // ── WebSocket Tunnel ──
 app.Map("/gateway/ws", async (HttpContext context) =>
@@ -88,6 +117,9 @@ app.Map("/gateway/ws", async (HttpContext context) =>
     // and scoped to the gateway audience, so it cannot be replayed against the API.
     var ticket = context.Request.Query["ticket"].ToString();
     var legacyToken = context.Request.Query["token"].ToString();
+    var connectionId = context.Request.Query["connectionId"].ToString();
+    var sessionIdRaw = context.Request.Query["sessionId"].ToString();
+    Guid? sessionId = Guid.TryParse(sessionIdRaw, out var parsedSessionId) ? parsedSessionId : null;
     var logger = app.Logger;
 
     if (string.IsNullOrEmpty(ticket) && string.IsNullOrEmpty(legacyToken))
@@ -109,7 +141,29 @@ app.Map("/gateway/ws", async (HttpContext context) =>
             // single-purpose marker; prevents an unrelated token signed with
             // the same key + audience from being accepted.
             if (principal.FindFirstValue(PurposeClaim) != PurposeValue)
+            {
                 principal = null;
+            }
+            else
+            {
+                // P2-1: consume jti exactly once within the ticket lifetime.
+                var jti = principal.FindFirstValue(JwtRegisteredClaimNames.Jti);
+                if (string.IsNullOrWhiteSpace(jti) || !consumedTickets.TryAdd(jti, 0))
+                {
+                    logger.LogWarning("Rejected replayed or jti-less gateway ticket");
+                    principal = null;
+                }
+                else
+                {
+                    // Ticket TTL is 2 minutes; keep the marker a little longer
+                    // so an expired-but-still-valid-signature replay is rejected.
+                    _ = Task.Run(async () =>
+                    {
+                        await Task.Delay(TimeSpan.FromMinutes(3));
+                        consumedTickets.TryRemove(jti, out _);
+                    });
+                }
+            }
         }
         catch
         {
@@ -156,6 +210,10 @@ app.Map("/gateway/ws", async (HttpContext context) =>
     // Reserve a slot
     activeConnections[userId] = currentCount + 1;
 
+    GatewayTunnelHandle? handle = null;
+    CancellationTokenSource? linkedCts = null;
+    Task? heartbeatTask = null;
+
     try
     {
         // Connect to guacd
@@ -175,15 +233,115 @@ app.Map("/gateway/ws", async (HttpContext context) =>
         // Accept WebSocket
         var ws = await context.WebSockets.AcceptWebSocketAsync();
 
+        linkedCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        if (!string.IsNullOrWhiteSpace(connectionId))
+        {
+            handle = new GatewayTunnelHandle(userId, sessionId, linkedCts);
+            tunnels[connectionId] = handle;
+        }
+
+        // P0-3: keep the Web-side session lease alive while the tunnel runs.
+        if (sessionId.HasValue && !string.IsNullOrWhiteSpace(internalApiKey))
+        {
+            heartbeatTask = HeartbeatLoopAsync(
+                internalHttpClient, webBaseUrl, internalApiKey,
+                sessionId.Value, linkedCts.Token, logger);
+        }
+
         var tunnelLogger = app.Services.GetRequiredService<ILogger<GuacTunnel>>();
-        var tunnel = new GuacTunnel(ws, guacd, tunnelLogger);
-        await tunnel.RunAsync(context.RequestAborted);
+        var tunnel = new GuacTunnel(ws, guacd, tunnelLogger, connectionId);
+        await tunnel.RunAsync(linkedCts.Token);
     }
     finally
     {
+        linkedCts?.Cancel();
+        if (handle != null && !string.IsNullOrWhiteSpace(connectionId))
+            tunnels.TryRemove(connectionId, out _);
+
+        if (heartbeatTask != null)
+        {
+            try { await heartbeatTask; }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { logger.LogDebug(ex, "Session heartbeat task ended"); }
+        }
+
+        // P0-3: notify Web so a browser crash / network drop does not leave the
+        // session stuck in Active. Fire-and-forget with a bounded timeout keeps
+        // the WS close path fast; the lease monitor is the safety net.
+        if (sessionId.HasValue && !string.IsNullOrWhiteSpace(internalApiKey))
+        {
+            _ = NotifySessionClosedAsync(
+                internalHttpClient, webBaseUrl, internalApiKey,
+                sessionId.Value, "gateway-tunnel-closed", logger);
+        }
+
         // Release slot
         activeConnections.AddOrUpdate(userId, 0, (_, count) => Math.Max(0, count - 1));
     }
 });
 
 app.Run();
+
+static async Task HeartbeatLoopAsync(
+    HttpClient client,
+    string webBaseUrl,
+    string apiKey,
+    Guid sessionId,
+    CancellationToken ct,
+    ILogger logger)
+{
+    using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+    while (await timer.WaitForNextTickAsync(ct))
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"{webBaseUrl.TrimEnd('/')}/api/internal/sessions/heartbeat");
+            request.Headers.Add("X-Internal-ApiKey", apiKey);
+            request.Content = new StringContent(
+                $"{{\"sessionId\":\"{sessionId}\"}}", Encoding.UTF8, "application/json");
+            using var response = await client.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                logger.LogDebug("Session heartbeat {SessionId} returned {Status}", sessionId, response.StatusCode);
+        }
+        catch (OperationCanceledException) { break; }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Session heartbeat {SessionId} failed", sessionId);
+        }
+    }
+}
+
+static async Task NotifySessionClosedAsync(
+    HttpClient client,
+    string webBaseUrl,
+    string apiKey,
+    Guid sessionId,
+    string reason,
+    ILogger logger)
+{
+    try
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"{webBaseUrl.TrimEnd('/')}/api/internal/sessions/end");
+        request.Headers.Add("X-Internal-ApiKey", apiKey);
+        request.Content = new StringContent(
+            $"{{\"sessionId\":\"{sessionId}\",\"reason\":\"{reason}\"}}",
+            Encoding.UTF8, "application/json");
+        using var response = await client.SendAsync(request);
+        if (!response.IsSuccessStatusCode)
+            logger.LogDebug("Session close callback {SessionId} returned {Status}", sessionId, response.StatusCode);
+    }
+    catch (Exception ex)
+    {
+        logger.LogDebug(ex, "Session close callback {SessionId} failed", sessionId);
+    }
+}
+
+/// <summary>A live tunnel handle registered by its browser-facing connectionId.</summary>
+public sealed record GatewayTunnelHandle(
+    string UserId,
+    Guid? SessionId,
+    CancellationTokenSource Cancellation);

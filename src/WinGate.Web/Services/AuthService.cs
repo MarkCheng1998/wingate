@@ -16,14 +16,16 @@ public class AuthService
     private readonly AppDbContext _db;
     private readonly IConfiguration _config;
     private readonly string _jwtKey;
+    private readonly EmailService _email;
 
     private const int MaxFailedAttempts = 5;
     private const int LockoutMinutes = 15;
 
-    public AuthService(AppDbContext db, IConfiguration config, IHostEnvironment environment)
+    public AuthService(AppDbContext db, IConfiguration config, IHostEnvironment environment, EmailService email)
     {
         _db = db;
         _config = config;
+        _email = email;
         _jwtKey = JwtKeyProvider.Resolve(config["Jwt:Key"], environment.IsProduction());
     }
 
@@ -147,7 +149,7 @@ public class AuthService
         bool valid = user.TwoFactorMethod switch
         {
             "Totp" => TotpService.VerifyTotp(user.TotpSecret!, code),
-            "Email" => VerifyEmailCode(userId, code),
+            "Email" => await _email.VerifyCodeAsync(userId, code),
             _ => false
         };
 
@@ -160,11 +162,6 @@ public class AuthService
         await _db.SaveChangesAsync();
 
         return new LoginResult(GenerateToken(user), null);
-    }
-
-    private bool VerifyEmailCode(Guid userId, string code)
-    {
-        return false;
     }
 
     public async Task<LoginResult> VerifyTwoFactorEmailAsync(Guid userId)

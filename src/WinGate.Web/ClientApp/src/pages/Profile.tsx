@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import QRCode from 'qrcode';
 import { api } from '../api/client';
 import { useToast } from '../hooks/useToast';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import { Icon, CheckIcon, LockIcon, SecurityIcon, MailIcon, ProfileIcon } from '../components/Icons';
 
 export default function Profile() {
@@ -15,14 +17,22 @@ export default function Profile() {
   const [twoFaMethod, setTwoFaMethod] = useState<'Totp' | 'Email'>('Totp');
   const [totpSecret, setTotpSecret] = useState('');
   const [totpUri, setTotpUri] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
   const [twoFaCode, setTwoFaCode] = useState('');
+
+  // otpAuth URI 变化时生成二维码，供认证器 App 扫码导入
+  useEffect(() => {
+    if (!totpUri) { setQrDataUrl(''); return; }
+    let cancelled = false;
+    QRCode.toDataURL(totpUri, { margin: 1, width: 200, color: { dark: '#0b1020', light: '#ffffff' } })
+      .then(url => { if (!cancelled) setQrDataUrl(url); })
+      .catch(() => { if (!cancelled) setQrDataUrl(''); });
+    return () => { cancelled = true; };
+  }, [totpUri]);
   const [disableCode, setDisableCode] = useState('');
   const [showDisable, setShowDisable] = useState(false);
 
-  let user: { username?: string; role?: string } = {};
-  try {
-    user = JSON.parse(localStorage.getItem('user') || '{}');
-  } catch { /* ignore */ }
+  const { user } = useCurrentUser();
 
   const changePasswordMutation = useMutation({
     mutationFn: (data: { currentPassword: string; newPassword: string }) =>
@@ -168,14 +178,24 @@ export default function Profile() {
           ) : twoFaMethod === 'Totp' ? (
             <div className="form-stack">
               {totpSecret && (
-                <div>
-                  <p className="label" style={{ marginBottom: 8 }}>密钥（请在认证器应用中输入）</p>
-                  <code className="code-chip" style={{ display: 'block', padding: 10, color: 'var(--warning)', wordBreak: 'break-all' }}>
-                    {totpSecret}
-                  </code>
-                  <p className="cell-muted" style={{ fontSize: 12, marginTop: 6 }}>
-                    也可扫描 otpauth URI 二维码导入{totpUri ? '（已生成）' : ''}
-                  </p>
+                <div className="totp-setup">
+                  {qrDataUrl ? (
+                    <div className="totp-qr">
+                      <img src={qrDataUrl} alt="TOTP 二维码" width={180} height={180} />
+                      <span className="cell-muted" style={{ fontSize: 11 }}>用认证器 App 扫码</span>
+                    </div>
+                  ) : (
+                    <div className="totp-qr totp-qr-loading"><span className="spinner" />二维码生成中</div>
+                  )}
+                  <div className="totp-secret">
+                    <p className="label" style={{ marginBottom: 8 }}>或手动输入密钥</p>
+                    <code className="code-chip" style={{ display: 'block', padding: 10, color: 'var(--warning)', wordBreak: 'break-all' }}>
+                      {totpSecret}
+                    </code>
+                    <p className="cell-muted" style={{ fontSize: 12, marginTop: 6 }}>
+                      密钥仅显示一次，请妥善保存；泄露后请立即重置。
+                    </p>
+                  </div>
                 </div>
               )}
               <p className="label">请输入认证器生成的 6 位验证码确认</p>

@@ -8,7 +8,7 @@ import {
   loadLogin, loadVerifyTwoFactor,
   loadDashboard, loadServers, loadApps, loadProfile,
   loadRemoteDesktop, loadRemoteApp,
-  loadUsers, loadAuditLog, loadSecurity, loadFarms,
+  loadUsers, loadAuditLog, loadSecurity, loadFarms, loadSystemHealth,
 } from './routes/loaders';
 
 // 与侧栏预取共用同一批 loader，保证预取的模块就是即将渲染的模块。
@@ -27,6 +27,7 @@ const Users = lazy(loadUsers);
 const AuditLog = lazy(loadAuditLog);
 const Security = lazy(loadSecurity);
 const Farms = lazy(loadFarms);
+const SystemHealth = lazy(loadSystemHealth);
 
 function App() {
   return (
@@ -68,6 +69,11 @@ function App() {
               <Route path="/farms" element={
                 <ProtectedRoute requiredRole="Admin">
                   <Farms />
+                </ProtectedRoute>
+              } />
+              <Route path="/health" element={
+                <ProtectedRoute requiredRole="Admin">
+                  <SystemHealth />
                 </ProtectedRoute>
               } />
             </Route>

@@ -16,13 +16,21 @@ public class GuacTunnel
     private readonly ILogger<GuacTunnel> _logger;
     private readonly string _connectionId;
 
-    public GuacTunnel(WebSocket browser, TcpClient guacd, ILogger<GuacTunnel> logger)
+    public GuacTunnel(
+        WebSocket browser,
+        TcpClient guacd,
+        ILogger<GuacTunnel> logger,
+        string? connectionId = null)
     {
         _browser = browser;
         _guacd = guacd;
         _guacdStream = guacd.GetStream();
         _logger = logger;
-        _connectionId = Guid.NewGuid().ToString("N")[..8];
+        // 使用 Web 下发的 connectionId，便于强制关闭与日志定位；
+        // 旧客户端未传时回退为短随机 id。
+        _connectionId = string.IsNullOrWhiteSpace(connectionId)
+            ? Guid.NewGuid().ToString("N")[..8]
+            : connectionId;
     }
 
     public async Task RunAsync(CancellationToken ct)

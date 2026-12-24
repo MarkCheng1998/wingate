@@ -57,10 +57,28 @@ public static class DbMigrationService
             "ALTER TABLE RdsSessions ADD PrintingEnabled BIT NOT NULL DEFAULT 0"),
         new("013_rds_sessions_printer_name",
             "ALTER TABLE RdsSessions ADD COLUMN PrinterName TEXT NULL",
-            "ALTER TABLE RdsSessions ADD PrinterName NVARCHAR(256) NULL")
+            "ALTER TABLE RdsSessions ADD PrinterName NVARCHAR(256) NULL"),
+        new("014_rds_sessions_connection_id",
+            "ALTER TABLE RdsSessions ADD COLUMN ConnectionId TEXT NULL",
+            "ALTER TABLE RdsSessions ADD ConnectionId NVARCHAR(128) NULL"),
+        new("015_rds_sessions_last_seen_at",
+            "ALTER TABLE RdsSessions ADD COLUMN LastSeenAt TEXT NULL",
+            "ALTER TABLE RdsSessions ADD LastSeenAt DATETIME2 NULL"),
+        new("016_email_verification_codes",
+            "CREATE TABLE IF NOT EXISTS EmailVerificationCodes (Id TEXT NOT NULL PRIMARY KEY, UserId TEXT NOT NULL, CodeHash TEXT NOT NULL, ExpiresAt TEXT NOT NULL, CreatedAt TEXT NOT NULL, Attempts INTEGER NOT NULL DEFAULT 0)",
+            "IF OBJECT_ID(N'EmailVerificationCodes', N'U') IS NULL CREATE TABLE EmailVerificationCodes (Id NVARCHAR(64) NOT NULL PRIMARY KEY, UserId NVARCHAR(64) NOT NULL, CodeHash NVARCHAR(128) NOT NULL, ExpiresAt DATETIME2 NOT NULL, CreatedAt DATETIME2 NOT NULL, Attempts INT NOT NULL DEFAULT 0)")
     };
 
+    private static readonly object _applyLock = new();
+
     public static void Apply(AppDbContext db, ILogger logger)
+    {
+        // 集成测试中多个 WebApplicationFactory 可能并发启动，
+        // 迁移必须串行执行，否则 __SchemaMigrations 主键会冲突。
+        lock (_applyLock) ApplyCore(db, logger);
+    }
+
+    private static void ApplyCore(AppDbContext db, ILogger logger)
     {
         // 集成测试使用 InMemory provider，不支持原始 SQL，直接跳过。
         var provider = db.Database.ProviderName ?? string.Empty;
@@ -77,12 +95,17 @@ public static class DbMigrationService
         {
             EnsureHistoryTable(conn, isSqlite);
             var applied = LoadApplied(conn);
+            // 迁移脚本写于模型改名前（RdsServers/RdsSessions），当前 EF 表名是
+            // Servers/Sessions。按实际库表归一化，兼容新旧两种部署。
+            var tableNames = LoadTableNames(conn, isSqlite);
 
             foreach (var migration in Migrations)
             {
                 if (applied.Contains(migration.Id)) continue;
 
-                var sql = isSqlite ? migration.SqliteSql : migration.SqlServerSql;
+                var sql = NormalizeTableNames(
+                    isSqlite ? migration.SqliteSql : migration.SqlServerSql,
+                    tableNames);
                 try
                 {
                     Execute(conn, sql);
@@ -108,6 +131,27 @@ public static class DbMigrationService
         {
             if (openedHere) conn.Close();
         }
+    }
+
+    private static HashSet<string> LoadTableNames(DbConnection conn, bool isSqlite)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = isSqlite
+            ? "SELECT name FROM sqlite_master WHERE type = 'table'"
+            : "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read()) result.Add(reader.GetString(0));
+        return result;
+    }
+
+    private static string NormalizeTableNames(string sql, HashSet<string> tables)
+    {
+        var servers = tables.Contains("Servers") ? "Servers" : "RdsServers";
+        var sessions = tables.Contains("Sessions") ? "Sessions" : "RdsSessions";
+        return sql
+            .Replace("RdsServers", servers, StringComparison.OrdinalIgnoreCase)
+            .Replace("RdsSessions", sessions, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void EnsureHistoryTable(DbConnection conn, bool isSqlite)

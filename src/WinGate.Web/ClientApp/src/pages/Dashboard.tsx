@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
@@ -11,6 +12,8 @@ import {
 } from '../components/Icons';
 import AnimatedNumber from '../components/AnimatedNumber';
 import Sparkline from '../components/Sparkline';
+import { useConfirm } from '../components/ConfirmDialog';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 
 interface Session {
   id: string;
@@ -58,11 +61,22 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { message, isError, showMsg } = useToast();
+  const { confirm, dialog } = useConfirm();
+  const { isAdmin } = useCurrentUser();
+  const [showHistory, setShowHistory] = useState(false);
 
+  // 管理员看全局会话，普通用户只看自己的会话
   const { data: sessions, isLoading: sessionsLoading } = useQuery({
-    queryKey: qk.sessions,
-    queryFn: () => api.get<Session[]>('/sessions').then(r => r.data),
+    queryKey: isAdmin ? qk.allSessions : qk.sessions,
+    queryFn: () => api.get<Session[]>(isAdmin ? '/sessions/all' : '/sessions').then(r => r.data),
     refetchInterval: 10000,
+  });
+
+  // P0-2：管理员可切换查看已结束的历史会话，活跃列表不再堆积历史记录。
+  const { data: history, isLoading: historyLoading } = useQuery({
+    queryKey: qk.sessionHistory,
+    queryFn: () => api.get<Session[]>('/sessions/history').then(r => r.data),
+    enabled: isAdmin && showHistory,
   });
 
   const { data: servers } = useQuery({
@@ -81,6 +95,7 @@ export default function Dashboard() {
     mutationFn: (id: string) => api.delete(`/sessions/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.sessions });
+      queryClient.invalidateQueries({ queryKey: qk.sessionHistory });
       showMsg('会话已结束');
     },
     onError: (err) => showMsg(apiError(err, '结束会话失败'), true),
@@ -175,23 +190,41 @@ export default function Dashboard() {
 
       <div className="page-header" style={{ marginBottom: 14 }}>
         <div>
-          <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff' }}>会话列表</h2>
-          <p className="page-subtitle">当前所有远程桌面会话</p>
+          <h2 style={{ fontSize: 16, fontWeight: 600, color: '#fff' }}>
+            {showHistory ? '历史会话' : '会话列表'}
+          </h2>
+          <p className="page-subtitle">
+            {showHistory
+              ? '已结束的会话记录（最多 200 条）'
+              : isAdmin ? '当前所有远程桌面会话' : '我的远程桌面会话'}
+          </p>
         </div>
+        {isAdmin && (
+          <button
+            className={`btn btn-sm ${showHistory ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setShowHistory(v => !v)}
+          >
+            {showHistory ? '返回活跃会话' : '查看历史会话'}
+          </button>
+        )}
       </div>
 
       <div className="table-wrap">
-        {sessionsLoading ? (
+        {(showHistory ? historyLoading : sessionsLoading) ? (
           <div className="loading"><span className="spinner" /> 正在加载会话...</div>
-        ) : !sessions?.length ? (
+        ) : !(showHistory ? history : sessions)?.length ? (
           <div className="empty-state">
             <div className="empty-icon"><DesktopIcon /></div>
-            <div className="empty-title">暂无活跃会话</div>
-            <div className="empty-desc">点击「新建连接」开始一个远程桌面会话</div>
-            <button className="btn btn-primary" style={{ marginTop: 20 }} onClick={() => navigate('/remote')}>
-              <PlusIcon />
-              新建连接
-            </button>
+            <div className="empty-title">{showHistory ? '暂无历史会话' : '暂无活跃会话'}</div>
+            <div className="empty-desc">
+              {showHistory ? '结束的会话会出现在这里' : '点击「新建连接」开始一个远程桌面会话'}
+            </div>
+            {!showHistory && (
+              <button className="btn btn-primary" style={{ marginTop: 20 }} onClick={() => navigate('/remote')}>
+                <PlusIcon />
+                新建连接
+              </button>
+            )}
           </div>
         ) : (
           <div className="table-scroll">
@@ -206,7 +239,7 @@ export default function Dashboard() {
                 </tr>
               </thead>
               <tbody>
-                {sessions.map(s => (
+                {(showHistory ? history ?? [] : sessions ?? []).map(s => (
                   <tr key={s.id}>
                     <td><span className="code-chip">#{s.rdsSessionId}</span></td>
                     <td>
@@ -218,15 +251,22 @@ export default function Dashboard() {
                     <td className="cell-mono">{s.clientIp || '—'}</td>
                     <td>{new Date(s.connectedAt).toLocaleString()}</td>
                     <td style={{ textAlign: 'right' }}>
-                      <button
-                        className="link-btn danger"
-                        onClick={() => {
-                          if (confirm(`确定结束会话 #${s.rdsSessionId}?`)) endSession.mutate(s.id);
-                        }}
-                        disabled={endSession.isPending}
-                      >
-                        结束会话
-                      </button>
+                      {showHistory ? (
+                        <span className="cell-muted">已结束</span>
+                      ) : (
+                        <button
+                          className="link-btn danger"
+                          onClick={() => confirm({
+                            title: '结束会话',
+                            message: `确定结束会话 #${s.rdsSessionId}？该操作会立即断开用户的远程连接。`,
+                            confirmText: '结束会话',
+                            danger: true,
+                          }).then(ok => { if (ok) endSession.mutate(s.id); })}
+                          disabled={endSession.isPending}
+                        >
+                          结束会话
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -235,6 +275,7 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+      {dialog}
     </div>
   );
 }

@@ -14,6 +14,8 @@ services:
       - Jwt__Audience=WinGate
       - Gateway__Host=wingate-gateway
       - Gateway__Port=80
+      - Gateway__BaseUrl=http://wingate-gateway
+      - Gateway__InternalApiKey=${WINGATE_INTERNAL_KEY:?set WINGATE_INTERNAL_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -32,6 +34,8 @@ services:
       - Jwt__Audience=WinGate
       - Guacd__Host=guacd
       - Guacd__Port=4822
+      - Internal__ApiKey=${WINGATE_INTERNAL_KEY:?set WINGATE_INTERNAL_KEY in .env}
+      - Web__BaseUrl=http://wingate-web
     depends_on:
       - guacd
     restart: unless-stopped

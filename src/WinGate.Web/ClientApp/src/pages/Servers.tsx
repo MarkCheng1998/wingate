@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import { qk } from '../api/queryKeys';
 import { useToast, apiError } from '../hooks/useToast';
+import { useConfirm } from '../components/ConfirmDialog';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import FleetTopology, { type FleetNode } from '../components/FleetTopology';
 import {
   Icon, PlusIcon, HeartbeatIcon,
@@ -33,6 +35,13 @@ interface ServerForm {
 
 const emptyForm: ServerForm = { hostname: '', ipAddress: '', port: 3389, maxSessions: 50 };
 
+interface ServerMetrics {
+  totalSessions: number;
+  activeSessions: number;
+  disconnectedSessions: number;
+  timestamp: string;
+}
+
 function statusTone(s: string) {
   if (s === 'Online') return 'badge-success';
   if (s === 'Maintenance') return 'badge-warning';
@@ -41,12 +50,14 @@ function statusTone(s: string) {
 
 export default function Servers() {
   const queryClient = useQueryClient();
+  const { isAdmin } = useCurrentUser();
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ServerForm>(emptyForm);
   const [view, setView] = useState<'topology' | 'list'>('topology');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const { message, isError, showMsg } = useToast();
+  const { confirm, dialog } = useConfirm();
 
   const { data: servers, isLoading } = useQuery({
     queryKey: qk.servers,
@@ -122,7 +133,9 @@ export default function Servers() {
       <div className="page-header">
         <div>
           <h1 className="page-title"><span className="text-shimmer">服务器管理</span></h1>
-          <p className="page-subtitle">RDS 集群实时态势与节点管理</p>
+          <p className="page-subtitle">
+            {isAdmin ? 'RDS 集群实时态势与节点管理' : 'RDS 集群实时运行状态'}
+          </p>
         </div>
         <div className="actions">
           <div className="view-switch" role="tablist" aria-label="视图切换">
@@ -143,10 +156,12 @@ export default function Servers() {
               <ServersIcon /> 列表
             </button>
           </div>
-          <button className="btn btn-primary" onClick={openCreate}>
-            <PlusIcon />
-            添加服务器
-          </button>
+          {isAdmin && (
+            <button className="btn btn-primary" onClick={openCreate}>
+              <PlusIcon />
+              添加服务器
+            </button>
+          )}
         </div>
       </div>
 
@@ -163,11 +178,15 @@ export default function Servers() {
         <div className="card empty-state">
           <div className="empty-icon"><ServersIcon /></div>
           <div className="empty-title">暂无服务器</div>
-          <div className="empty-desc">添加 RDS 服务器以开始管理远程桌面会话</div>
-          <button className="btn btn-primary" style={{ marginTop: 20 }} onClick={openCreate}>
-            <PlusIcon />
-            添加服务器
-          </button>
+          <div className="empty-desc">
+            {isAdmin ? '添加 RDS 服务器以开始管理远程桌面会话' : '管理员尚未添加 RDS 服务器'}
+          </div>
+          {isAdmin && (
+            <button className="btn btn-primary" style={{ marginTop: 20 }} onClick={openCreate}>
+              <PlusIcon />
+              添加服务器
+            </button>
+          )}
         </div>
       ) : view === 'topology' ? (
         <FleetView
@@ -176,6 +195,7 @@ export default function Servers() {
           onSelect={setSelectedNodeId}
           onHeartbeat={id => heartbeatMutation.mutate(id)}
           onEdit={openEdit}
+          isAdmin={isAdmin}
         />
       ) : (
         <div className="table-wrap">
@@ -215,13 +235,22 @@ export default function Servers() {
                         <button className="icon-btn" title="发送心跳" onClick={() => heartbeatMutation.mutate(s.id)}>
                           <HeartbeatIcon />
                         </button>
-                        <button className="link-btn" onClick={() => openEdit(s)}>编辑</button>
-                        <button
-                          className="link-btn danger"
-                          onClick={() => { if (confirm(`确定移除服务器 ${s.hostname}?`)) deleteMutation.mutate(s.id); }}
-                        >
-                          移除
-                        </button>
+                        {isAdmin && (
+                          <>
+                            <button className="link-btn" onClick={() => openEdit(s)}>编辑</button>
+                            <button
+                              className="link-btn danger"
+                              onClick={() => confirm({
+                                title: '移除服务器',
+                                message: `确定移除服务器「${s.hostname}」？其上的会话与农场关联将一并失效。`,
+                                confirmText: '移除',
+                                danger: true,
+                              }).then(ok => { if (ok) deleteMutation.mutate(s.id); })}
+                            >
+                              移除
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -232,7 +261,8 @@ export default function Servers() {
         </div>
       )}
 
-      {showModal && (
+      {/* 编辑/添加弹窗：仅管理员可触达 */}
+      {isAdmin && showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
           <div className="modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
             <h3 className="modal-title">{editingId ? '编辑服务器' : '添加服务器'}</h3>
@@ -294,19 +324,21 @@ export default function Servers() {
           </div>
         </div>
       )}
+      {dialog}
     </div>
   );
 }
 
 /** 集群态势视图：指标条 + 拓扑图 + 节点详情 */
 function FleetView({
-  servers, selectedId, onSelect, onHeartbeat, onEdit,
+  servers, selectedId, onSelect, onHeartbeat, onEdit, isAdmin,
 }: {
   servers: Server[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onHeartbeat: (id: string) => void;
   onEdit: (s: Server) => void;
+  isAdmin: boolean;
 }) {
   const nodes: FleetNode[] = servers.map(s => ({
     id: s.id,
@@ -330,6 +362,14 @@ function FleetView({
 
   const selected = nodes.find(n => n.id === selectedId);
   const selectedServer = servers.find(s => s.id === selectedId);
+
+  // 选中节点时读取服务端真实指标（非 Windows / WMI 不可用时后端返回 0）
+  const { data: liveMetrics } = useQuery({
+    queryKey: ['serverMetrics', selectedId],
+    queryFn: () => api.get<ServerMetrics>(`/servers/${selectedId}/metrics`).then(r => r.data),
+    enabled: !!selectedId,
+    staleTime: 10_000,
+  });
 
   const metrics = [
     { label: '在线节点', value: `${online}`, suffix: `/${nodes.length}`, sub: `可用率 ${onlinePct}%`, color: 'var(--success)' },
@@ -367,7 +407,9 @@ function FleetView({
               <button className="btn btn-ghost" onClick={() => onHeartbeat(selected.id)}>
                 <HeartbeatIcon /> 发送心跳
               </button>
-              <button className="link-btn" onClick={() => onEdit(selectedServer)}>编辑</button>
+              {isAdmin && (
+                <button className="link-btn" onClick={() => onEdit(selectedServer)}>编辑</button>
+              )}
             </div>
           </div>
           <dl className="fleet-detail-grid">
@@ -391,6 +433,14 @@ function FleetView({
             </div>
             <div className="fleet-detail-item">
               <dt>节点权重</dt><dd>{selected.weight}</dd>
+            </div>
+            <div className="fleet-detail-item">
+              <dt>实时指标</dt>
+              <dd>
+                {liveMetrics
+                  ? `总 ${liveMetrics.totalSessions} / 活跃 ${liveMetrics.activeSessions} / 断开 ${liveMetrics.disconnectedSessions}`
+                  : '加载中或不可用'}
+              </dd>
             </div>
             <div className="fleet-detail-item">
               <dt>最后心跳</dt>

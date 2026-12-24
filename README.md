@@ -63,7 +63,8 @@ npm run dev
 ### API 测试
 
 ```bash
-# 注册
+# 注册（默认关闭；需显式配置 Register:Enabled=true，否则返回 404）
+# 账户也可由管理员在「用户管理」页面创建
 curl -X POST http://localhost:5000/api/auth/register \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","email":"admin@wingate.local","password":"Admin123!"}'

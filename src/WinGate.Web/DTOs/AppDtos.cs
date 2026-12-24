@@ -57,5 +57,7 @@ public record RemoteAppConnectionResponse(
     string AppName,
     string DisplayName,
     string Hostname,
-    int Port
+    int Port,
+    // 供前端断开时回写会话状态，避免仪表盘残留 Active
+    Guid? SessionId = null
 );

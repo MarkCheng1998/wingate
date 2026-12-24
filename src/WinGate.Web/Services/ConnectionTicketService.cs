@@ -32,10 +32,14 @@ public interface IConnectionTicketService
 public sealed class ConnectionTicketService : IConnectionTicketService
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
+    private readonly IConfiguration _config;
     private readonly string _jwtKey;
 
     public ConnectionTicketService(IConfiguration config, IHostEnvironment environment)
-        => _jwtKey = JwtKeyProvider.Resolve(config["Jwt:Key"], environment.IsProduction());
+    {
+        _config = config;
+        _jwtKey = JwtKeyProvider.Resolve(config["Jwt:Key"], environment.IsProduction());
+    }
 
     public string Issue(string userId, int maxSessions)
     {
