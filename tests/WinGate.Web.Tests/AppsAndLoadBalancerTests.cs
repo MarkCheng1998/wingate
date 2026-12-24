@@ -12,19 +12,18 @@ namespace WinGate.Web.Tests;
 public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
 {
     private readonly TestWebApplicationFactory _factory;
-    private readonly HttpClient _admin;
 
     public AppsAndLoadBalancerTests(TestWebApplicationFactory factory)
     {
         _factory = factory;
-        _admin = TestHelpers.CreateAdminClientAsync(factory).GetAwaiter().GetResult();
     }
 
     [Fact]
     public async Task AppResponse_ReportsRealActiveSessionCount()
     {
-        var server = await TestHelpers.CreateServerAsync(_admin);
-        var app = await TestHelpers.CreateAppAsync(_admin, server.Id);
+        using var admin = await TestHelpers.CreateAdminClientAsync(_factory);
+        var server = await TestHelpers.CreateServerAsync(admin);
+        var app = await TestHelpers.CreateAppAsync(admin, server.Id);
         Assert.Equal(0, app.ActiveSessionCount);
 
         await TestHelpers.SeedSessionAsync(_factory, appId: app.Id, serverId: server.Id, state: "Active");
@@ -32,10 +31,10 @@ public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
         await TestHelpers.SeedSessionAsync(_factory, appId: app.Id, serverId: server.Id, state: "LoggedOff");
         await TestHelpers.SeedSessionAsync(_factory, appId: app.Id, serverId: server.Id, state: "Disconnected");
 
-        var byId = await _admin.GetFromJsonAsync<AppResponse>($"/api/apps/{app.Id}");
+        var byId = await admin.GetFromJsonAsync<AppResponse>($"/api/apps/{app.Id}");
         Assert.Equal(2, byId!.ActiveSessionCount);
 
-        var list = await _admin.GetFromJsonAsync<List<AppResponse>>("/api/apps");
+        var list = await admin.GetFromJsonAsync<List<AppResponse>>("/api/apps");
         Assert.Equal(2, list!.Single(a => a.Id == app.Id).ActiveSessionCount);
     }
 
@@ -97,10 +96,11 @@ public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task RemoteAppLaunch_AndConnectApp_BindGatewayConnectionToSession()
     {
-        var server = await TestHelpers.CreateServerAsync(_admin);
-        var app = await TestHelpers.CreateAppAsync(_admin, server.Id);
+        using var admin = await TestHelpers.CreateAdminClientAsync(_factory);
+        var server = await TestHelpers.CreateServerAsync(admin);
+        var app = await TestHelpers.CreateAppAsync(admin, server.Id);
 
-        var launchResponse = await _admin.PostAsJsonAsync($"/api/apps/{app.Id}/launch", new
+        var launchResponse = await admin.PostAsJsonAsync($"/api/apps/{app.Id}/launch", new
         {
             appId = app.Id,
             username = "rds-user",
@@ -118,7 +118,7 @@ public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
         Assert.Equal(app.Id, created.PublishedAppId);
         Assert.Equal(server.Id, created.ServerId);
 
-        var connectResponse = await _admin.PostAsJsonAsync("/api/guac/connect-app", new
+        var connectResponse = await admin.PostAsJsonAsync("/api/guac/connect-app", new
         {
             launchId = launch.LaunchId
         });
@@ -128,14 +128,14 @@ public class AppsAndLoadBalancerTests : IClassFixture<TestWebApplicationFactory>
         Assert.False(string.IsNullOrWhiteSpace(bound.ConnectionId));
 
         // launchId 是一次性凭据，重复兑换必须失败。
-        var replay = await _admin.PostAsJsonAsync("/api/guac/connect-app", new
+        var replay = await admin.PostAsJsonAsync("/api/guac/connect-app", new
         {
             launchId = launch.LaunchId
         });
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
 
         // 回归：含 PublishedApp 导航会话的列表序列化不能因循环引用返回 500。
-        var sessionsResponse = await _admin.GetAsync("/api/sessions");
+        var sessionsResponse = await admin.GetAsync("/api/sessions");
         Assert.Equal(HttpStatusCode.OK, sessionsResponse.StatusCode);
     }
 }

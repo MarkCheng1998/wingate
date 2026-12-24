@@ -12,12 +12,10 @@ namespace WinGate.Web.Tests;
 public class SessionLifecycleIntegrationTests : IClassFixture<TestWebApplicationFactory>
 {
     private readonly TestWebApplicationFactory _factory;
-    private readonly HttpClient _admin;
 
     public SessionLifecycleIntegrationTests(TestWebApplicationFactory factory)
     {
         _factory = factory;
-        _admin = TestHelpers.CreateAdminClientAsync(factory).GetAwaiter().GetResult();
     }
 
     private HttpClient CreateInternalClient()
@@ -110,16 +108,17 @@ public class SessionLifecycleIntegrationTests : IClassFixture<TestWebApplication
     public async Task EndSession_OwnSession_LogsOffAndMovesToHistory()
     {
         var sessionId = (await TestHelpers.SeedSessionAsync(_factory)).Id;
+        using var admin = await TestHelpers.CreateAdminClientAsync(_factory);
 
-        var response = await _admin.DeleteAsync($"/api/sessions/{sessionId}");
+        var response = await admin.DeleteAsync($"/api/sessions/{sessionId}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("LoggedOff", (await TestHelpers.GetSessionAsync(_factory, sessionId)).State);
 
-        var active = await _admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions");
+        var active = await admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions");
         Assert.DoesNotContain(active!, s => s.Id == sessionId);
 
-        var history = await _admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions/history");
+        var history = await admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions/history");
         Assert.Contains(history!, s => s.Id == sessionId);
     }
 
@@ -129,13 +128,14 @@ public class SessionLifecycleIntegrationTests : IClassFixture<TestWebApplication
         var activeId = (await TestHelpers.SeedSessionAsync(_factory, state: "Active")).Id;
         var disconnectedId = (await TestHelpers.SeedSessionAsync(_factory, state: "Disconnected")).Id;
         var loggedOffId = (await TestHelpers.SeedSessionAsync(_factory, state: "LoggedOff")).Id;
+        using var admin = await TestHelpers.CreateAdminClientAsync(_factory);
 
-        var active = await _admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions");
+        var active = await admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions");
         Assert.Contains(active!, s => s.Id == activeId);
         Assert.Contains(active!, s => s.Id == disconnectedId);
         Assert.DoesNotContain(active!, s => s.Id == loggedOffId);
 
-        var history = await _admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions/history");
+        var history = await admin.GetFromJsonAsync<List<RdsSession>>("/api/sessions/history");
         Assert.Contains(history!, s => s.Id == loggedOffId);
         Assert.DoesNotContain(history!, s => s.Id == activeId);
     }
@@ -166,7 +166,8 @@ public class SessionLifecycleIntegrationTests : IClassFixture<TestWebApplication
     [Fact]
     public async Task GuacConnect_RejectsUnknownServer_AndRecordsDesktopSessionForValidServer()
     {
-        var unknown = await _admin.PostAsJsonAsync("/api/guac/connect", new
+        using var admin = await TestHelpers.CreateAdminClientAsync(_factory);
+        var unknown = await admin.PostAsJsonAsync("/api/guac/connect", new
         {
             serverId = Guid.NewGuid(),
             username = "u",
@@ -174,8 +175,8 @@ public class SessionLifecycleIntegrationTests : IClassFixture<TestWebApplication
         });
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
 
-        var server = await TestHelpers.CreateServerAsync(_admin);
-        var response = await _admin.PostAsJsonAsync("/api/guac/connect", new
+        var server = await TestHelpers.CreateServerAsync(admin);
+        var response = await admin.PostAsJsonAsync("/api/guac/connect", new
         {
             serverId = server.Id,
             username = "u",
